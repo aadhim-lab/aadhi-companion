@@ -56,7 +56,7 @@ function listen() {
     let over = false;
     const end = (text) => { if (over) return; over = true; hearing = null; mood(); resolve((text || "").trim()); };
     if (bridge?.listen) {
-      window.aadhiHeard = end; hearing = { cancel: () => end("") }; mood("listening", "Listening"); bridge.listen(config.language); return;
+      window.aadhiHeard = end; hearing = { cancel: () => { bridge.stopListening?.(); end(""); } }; mood("listening", "Listening"); bridge.listen(config.language); return;
     }
     const R = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!R) { toast("This browser can't listen. Please type."); return end(""); }
@@ -278,7 +278,7 @@ function practice(paper) {
   app.replaceChildren(h("div", { class: "exam" }, h("header", {}, h("h2", {}, paper.title), h("button", { onclick: home }, "Stop")), body, foot)); show(0);
 }
 
-const setup = localStorage.getItem("aadhi.setup"); localStorage.removeItem("aadhi.setup");
+const setup = bridge ? null : localStorage.getItem("aadhi.setup"); if (setup) localStorage.removeItem("aadhi.setup");
 token = bridge ? bridge.token() : sessionStorage.getItem("aadhi.device");
 if (!bridge && setup) { token = null; pair(setup).catch((err) => connect(err.message)); }
 else if (token) begin(); else connect();

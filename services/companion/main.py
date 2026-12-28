@@ -20,7 +20,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, Field, field_validator
 from services.core import assistant, identity, storage
-from . import brain, roles
+from . import brain, roles, speech, voice
 from .store import audit, connection, initialize, load, new_id, now
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -72,14 +72,17 @@ def limit(key, count, seconds):
             raise HTTPException(429, "Too many attempts. Please wait a little and try again.")
         hits.append(current)
 
+def find_client(db, token):
+    row = db.execute("""SELECT d.*,m.role FROM companion_devices d JOIN memberships m ON m.tenant_id=d.tenant_id AND m.user_id=d.user_id
+                        WHERE d.token_hash=? AND d.expires_at>?""", (identity.digest(token), now())).fetchone()
+    return dict(row) if row else None
+
 def client(auth: HTTPAuthorizationCredentials = Depends(bearer)):
     with connection() as db:
-        row = auth and db.execute(
-            """SELECT d.*,m.role FROM companion_devices d JOIN memberships m ON m.tenant_id=d.tenant_id AND m.user_id=d.user_id
-               WHERE d.token_hash=? AND d.expires_at>?""", (identity.digest(auth.credentials), now())).fetchone()
-        if not row:
+        who = find_client(db, auth.credentials) if auth else None
+        if not who:
             raise HTTPException(401, "Please sign in again", headers={"WWW-Authenticate": "Bearer"})
-        return dict(row)
+        return who
 
 def account(who=Depends(client)):
     if who["kind"] != "web":
@@ -336,13 +339,17 @@ def heartbeat(device_id: str, body: Heartbeat, who=Depends(client)):
         db.execute("UPDATE companion_devices SET last_seen=?,app_version=? WHERE id=?", (now(), body.app_version, who["id"]))
         return {"config_changed": body.config_version != config_version(db, who)}
 
+def language_of(db, who, role=None):
+    role = role or roles.device_role(db, who)
+    return role["language"] if role else profile_of(db, who)["language"]
+
 @app.get("/v1/devices/{device_id}/config")
 def device_config(device_id: str, who=Depends(client)):
     own_device(who, device_id)
     with connection() as db:
         settings, _ = settings_of(db, who["tenant_id"])
         role = roles.device_role(db, who)
-        return {"config_version": config_version(db, who), "companion_name": settings["companion_name"], "language": role["language"] if role else profile_of(db, who)["language"],
+        return {"config_version": config_version(db, who), "companion_name": settings["companion_name"], "language": language_of(db, who, role), "voice": speech.enabled(),
                 "role": roles.for_device(role), "mode": who["mode"], "camera_enabled": bool(who["camera_enabled"]) and (not role or role["camera"]), "mic_enabled": bool(who["mic_enabled"]), "domains": [] if role else domain_cards(db, who["tenant_id"], settings)}
 
 @app.get("/v1/devices")
@@ -648,4 +655,7 @@ def finish_request(request_id: str, who=Depends(manager)):
     return Response(status_code=204)
 
 app.include_router(roles.build(client, manager, running, limit))
+voice.build(app, find_client, running, limit, language_of,
+            lambda language, who: new_session(NewSession(language=language), who),
+            lambda session, text, language, key, who: turn(session, Turn(text=text, input="voice", language=language, idempotency_key=key), who))
 app.mount("/", StaticFiles(directory=ROOT / "apps/companion", html=True), name="companion")

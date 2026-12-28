@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS companion_actions(id TEXT PRIMARY KEY, tenant_id TEXT
   title TEXT NOT NULL, fields TEXT NOT NULL, token_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, status TEXT NOT NULL, reference TEXT, created_at BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS companion_knowledge(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, created_at BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS companion_audit(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, device_id TEXT NOT NULL, event TEXT NOT NULL, target TEXT NOT NULL, occurred_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS companion_voice_usage(tenant_id TEXT NOT NULL, day INTEGER NOT NULL, seconds INTEGER NOT NULL, letters INTEGER NOT NULL, PRIMARY KEY(tenant_id,day));
 CREATE INDEX IF NOT EXISTS companion_memories_owner ON companion_memories(tenant_id,user_id);
 CREATE INDEX IF NOT EXISTS companion_sessions_owner ON companion_sessions(tenant_id,user_id,created_at);
 CREATE INDEX IF NOT EXISTS companion_knowledge_domain ON companion_knowledge(tenant_id,domain)

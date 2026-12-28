@@ -1,0 +1,59 @@
+[
+ {"id":"personal","name":"My day","summary":"Reminders, plans and everyday questions",
+  "hello":"What can I take off your mind?",
+  "guidance":"Help with everyday planning, writing, ideas and general questions.",
+  "suggestions":["Remind me to call home at 7 pm","Help me plan a calm evening","What can you do?"],
+  "action":null,
+  "sources":[
+   {"title":"About Aadhi","text":"Aadhi can answer questions, set reminders, and remember things you ask it to keep. You can switch between areas of your life, such as study, health, work and shopping.\n\nAadhi asks before it remembers anything or sends any request. You can see and delete what it remembers under You."}]},
+ {"id":"education","name":"Learning","summary":"Lessons, practice and study plans",
+  "hello":"What are we learning today?",
+  "guidance":"Act as a patient tutor. Explain step by step at the learner's level, then ask one short question to check understanding. Help learners think, and do not complete graded work for them.",
+  "suggestions":["Explain photosynthesis","What are Newton's three laws?","Ask my teacher for help"],
+  "action":{"id":"ask_teacher","title":"Ask a teacher for help","fields":{"subject":"Subject","details":"What you need help with"},"triggers":["ask my teacher","ask a teacher","teacher for help"]},
+  "sources":[
+   {"title":"Sample lesson: Photosynthesis","text":"Photosynthesis is how green plants make food. Leaves take in carbon dioxide from the air and roots take in water. Chlorophyll in the leaves absorbs sunlight, and that energy turns carbon dioxide and water into glucose and oxygen.\n\nThe word equation is: carbon dioxide + water, with light energy, gives glucose + oxygen. The plant uses glucose for energy and growth and releases oxygen."},
+   {"title":"Sample lesson: Newton's laws of motion","text":"Newton's three laws of motion. First law: an object stays at rest or keeps moving at a steady speed in a straight line unless a net force acts on it. Second law: net force equals mass times acceleration, F = ma. Third law: when one object pushes a second object, the second pushes back with an equal force in the opposite direction."}]},
+ {"id":"health","name":"Health","summary":"Appointments, medicine reminders, general wellbeing",
+  "hello":"How can I help you look after yourself?",
+  "guidance":"Give general wellbeing information and help prepare for appointments. Never diagnose, choose or change a treatment, or give a medicine dose. Suggest a qualified doctor or pharmacist for personal medical questions.",
+  "suggestions":["Remind me to take my medicine at 9 pm every day","What should I bring to an appointment?","Request an appointment"],
+  "action":{"id":"request_appointment","title":"Request an appointment","fields":{"department":"Department or doctor","preferred_time":"Preferred time","details":"Reason for the visit"},"triggers":["request an appointment","book an appointment","appointment with"]},
+  "sources":[
+   {"title":"Sample guide: Preparing for an appointment","text":"What to bring to an appointment: a photo ID, earlier prescriptions and reports, a list of the medicines you take, and any allergies. Write down your symptoms, when they began, and the questions you want to ask.\n\nArrive about fifteen minutes early to register."}]},
+ {"id":"work","name":"Work","summary":"Tasks, meetings and workplace help",
+  "hello":"What needs to move forward?",
+  "guidance":"Help with priorities, meeting preparation and drafting. Workplace rules must come from the approved content.",
+  "suggestions":["Help me plan my day","How do I request leave?","Create a task to send the weekly report"],
+  "action":{"id":"create_task","title":"Create a work task","fields":{"due":"Due","details":"Task"},"triggers":["create a task","add a task","new task"]},
+  "sources":[
+   {"title":"Sample policy: Leave","text":"To request leave, send your dates and reason to your manager at least three working days before planned leave. For sudden illness, tell your manager as early as you can on the same day."}]},
+ {"id":"shopping","name":"Shopping","summary":"Products, stock and orders",
+  "hello":"What are you looking for?",
+  "guidance":"Help compare needs and prepare a product enquiry. Prices, stock and order status must come from the approved content. Never take a payment.",
+  "suggestions":["What is the return policy?","Help me choose a study lamp","Send a product enquiry"],
+  "action":{"id":"product_enquiry","title":"Send a product enquiry","fields":{"product":"Product","details":"Your question"},"triggers":["product enquiry","send an enquiry","ask the shop"]},
+  "sources":[
+   {"title":"Sample store guide: Returns","text":"Return policy: unused items can be returned within seven days with the bill and original packaging. Opened personal-care items cannot be returned."}]},
+ {"id":"hospitality","name":"Travel and stay","summary":"Hotel services and trip help",
+  "hello":"How can I make your stay easier?",
+  "guidance":"Help with trip planning and hotel services. Facility hours and hotel rules must come from the approved content.",
+  "suggestions":["When is breakfast?","Request housekeeping","Make a packing list for two days"],
+  "action":{"id":"guest_request","title":"Send a guest request","fields":{"room":"Room","details":"Request"},"triggers":["request housekeeping","need housekeeping","room service"]},
+  "sources":[
+   {"title":"Sample hotel guide","text":"Breakfast is served from 7 am to 10:30 am. The pool is open from 6 am to 8 pm. Check-out time is 11 am. Ask reception about late check-out."}]},
+ {"id":"industry","name":"Factory floor","summary":"Approved procedures and maintenance requests",
+  "hello":"Which machine or procedure are you working with?",
+  "guidance":"Answer machine and procedure questions only from the approved content. Never control machinery or advise bypassing a guard, lockout or safety step. When unsure, tell the operator to stop and call the supervisor.",
+  "suggestions":["What are the checks before starting a machine?","Raise a maintenance ticket","Who do I call about a fault?"],
+  "action":{"id":"maintenance_ticket","title":"Raise a maintenance ticket","fields":{"machine":"Machine","details":"Problem"},"triggers":["maintenance ticket","raise a ticket","report a fault"]},
+  "sources":[
+   {"title":"Sample procedure: Before starting a machine","text":"Checks before starting a machine: confirm that guards are in place, the area is clear, the emergency stop is released and tested, and no lockout tag is attached. If any check fails, do not start. Call the shift supervisor about any fault."}]},
+ {"id":"banking","name":"Banking help","summary":"Documents, terms and callback requests",
+  "hello":"What would you like to understand?",
+  "guidance":"Explain banking terms and general document needs. Never ask for or accept a PIN, OTP, CVV, password or full account number. Never move money, approve credit or give personal investment advice.",
+  "suggestions":["What documents does a loan need?","What is an EMI?","Request a callback"],
+  "action":{"id":"callback_request","title":"Request a callback","fields":{"preferred_time":"Preferred time","details":"Topic"},"triggers":["request a callback","call me back","callback"]},
+  "sources":[
+   {"title":"Sample guide: Loan basics","text":"Documents a loan application usually needs: identity proof, address proof, income proof and recent bank statements. The bank confirms its exact list.\n\nEMI means equated monthly instalment. It is a fixed monthly payment that covers part of the loan and part of the interest."}]}
+]

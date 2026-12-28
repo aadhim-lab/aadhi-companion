@@ -1,0 +1,54 @@
+"""Tables owned by the companion. Accounts and tenants stay in services.core."""
+import json
+import time
+import uuid
+from services.core.storage import connection
+
+TABLES = """
+CREATE TABLE IF NOT EXISTS tenant_stop(tenant_id TEXT PRIMARY KEY REFERENCES tenants(id));
+CREATE TABLE IF NOT EXISTS companion_roles(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL REFERENCES tenants(id), body TEXT NOT NULL, version INTEGER NOT NULL, created_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS companion_questions(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, role_id TEXT NOT NULL, position INTEGER NOT NULL, subject TEXT NOT NULL, text TEXT NOT NULL, options TEXT NOT NULL, answer INTEGER NOT NULL, explanation TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS companion_entries(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, role_id TEXT NOT NULL, task_id TEXT NOT NULL, title TEXT NOT NULL, device_id TEXT NOT NULL, body TEXT NOT NULL,
+  status TEXT NOT NULL, token_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, reference TEXT, created_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS companion_attempts(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, role_id TEXT NOT NULL, task_id TEXT NOT NULL, title TEXT NOT NULL, device_id TEXT NOT NULL, kind TEXT NOT NULL, candidate TEXT NOT NULL, roll_number TEXT NOT NULL,
+  questions TEXT NOT NULL, marks TEXT NOT NULL, answers TEXT NOT NULL, ends_at BIGINT, submitted_at BIGINT, result TEXT, created_at BIGINT NOT NULL);
+CREATE INDEX IF NOT EXISTS companion_entries_role ON companion_entries(tenant_id,role_id,created_at);
+CREATE INDEX IF NOT EXISTS companion_attempts_role ON companion_attempts(tenant_id,role_id,created_at);
+CREATE INDEX IF NOT EXISTS companion_questions_role ON companion_questions(tenant_id,role_id,position);
+CREATE TABLE IF NOT EXISTS companion_settings(tenant_id TEXT PRIMARY KEY REFERENCES tenants(id), body TEXT NOT NULL, version INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS companion_profiles(tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, body TEXT NOT NULL,
+  PRIMARY KEY(tenant_id,user_id), FOREIGN KEY(tenant_id,user_id) REFERENCES memberships(tenant_id,user_id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS companion_pairings(token_hash TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, mode TEXT NOT NULL, role_id TEXT, expires_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS companion_devices(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL, mode TEXT NOT NULL, model TEXT NOT NULL, app_version TEXT NOT NULL, camera_enabled INTEGER NOT NULL, mic_enabled INTEGER NOT NULL,
+  role_id TEXT, config_version INTEGER NOT NULL, last_seen BIGINT NOT NULL, expires_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS companion_sessions(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, device_id TEXT NOT NULL, domain TEXT NOT NULL, language TEXT NOT NULL, created_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS companion_turns(id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES companion_sessions(id) ON DELETE CASCADE,
+  idempotency_key TEXT NOT NULL, user_text TEXT NOT NULL, response TEXT, created_at BIGINT NOT NULL, UNIQUE(session_id,idempotency_key));
+CREATE TABLE IF NOT EXISTS companion_memories(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, text TEXT NOT NULL, confirmed INTEGER NOT NULL, created_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS companion_reminders(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, text TEXT NOT NULL, due_at TEXT NOT NULL, daily INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS companion_actions(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, device_id TEXT NOT NULL, domain TEXT NOT NULL, action TEXT NOT NULL,
+  title TEXT NOT NULL, fields TEXT NOT NULL, token_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, status TEXT NOT NULL, reference TEXT, created_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS companion_knowledge(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, created_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS companion_audit(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, device_id TEXT NOT NULL, event TEXT NOT NULL, target TEXT NOT NULL, occurred_at BIGINT NOT NULL);
+CREATE INDEX IF NOT EXISTS companion_memories_owner ON companion_memories(tenant_id,user_id);
+CREATE INDEX IF NOT EXISTS companion_sessions_owner ON companion_sessions(tenant_id,user_id,created_at);
+CREATE INDEX IF NOT EXISTS companion_knowledge_domain ON companion_knowledge(tenant_id,domain)
+"""
+
+def initialize():
+    with connection() as db:
+        db.executescript(TABLES)
+
+def new_id():
+    return str(uuid.uuid4())
+
+def now():
+    return int(time.time())
+
+def audit(db, who, event, target=""):
+    db.execute("INSERT INTO companion_audit VALUES (?,?,?,?,?,?,?)",
+               (new_id(), who["tenant_id"], who["user_id"], who["id"], event, target, now()))
+
+def load(row, default):
+    return {**default, **json.loads(row["body"])} if row else dict(default)

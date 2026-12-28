@@ -1,0 +1,987 @@
+{
+ "reception": {
+  "label": "Hospital reception",
+  "summary": "Registers patients, checks in appointments and answers visitor questions",
+  "role": {
+   "name": "Hospital reception",
+   "greeting": "Welcome. How can I help you today?",
+   "guidance": "You are a hospital receptionist. Help visitors with registration, appointments, directions and visiting information. Never give a diagnosis, treatment or medicine advice. For anything medical or urgent, tell them to speak to hospital staff now.",
+   "accent": "ocean",
+   "language": "en-IN",
+   "idle_seconds": 60,
+   "retention_days": 30,
+   "camera": false,
+   "tasks": [
+    {
+     "id": "new-patient",
+     "kind": "form",
+     "title": "Register a new patient",
+     "note": "About two minutes",
+     "consent": "I agree that the hospital may use these details to register me and arrange my visit.",
+     "done_message": "Please take a seat. Our staff will call you.",
+     "fields": [
+      {
+       "key": "full_name",
+       "label": "Patient's full name",
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "birth_date",
+       "label": "Date of birth",
+       "type": "date",
+       "required": true,
+       "past": true
+      },
+      {
+       "key": "gender",
+       "label": "Gender",
+       "type": "choice",
+       "required": true,
+       "choices": [
+        "Female",
+        "Male",
+        "Other",
+        "Prefer not to say"
+       ]
+      },
+      {
+       "key": "phone",
+       "label": "Mobile number",
+       "type": "phone",
+       "required": true
+      },
+      {
+       "key": "address",
+       "label": "Area or address",
+       "type": "text",
+       "required": false
+      },
+      {
+       "key": "department",
+       "label": "Which department?",
+       "type": "choice",
+       "required": true,
+       "choices": [
+        "General medicine",
+        "Children",
+        "Eye",
+        "Bones and joints",
+        "Not sure"
+       ]
+      },
+      {
+       "key": "reason",
+       "label": "Reason for the visit",
+       "type": "longtext",
+       "required": true
+      }
+     ]
+    },
+    {
+     "id": "check-in",
+     "kind": "form",
+     "title": "Check in for an appointment",
+     "note": "If you already booked",
+     "consent": "I agree that the hospital may use these details to find my appointment.",
+     "done_message": "We have told the desk you are here. Please take a seat.",
+     "fields": [
+      {
+       "key": "full_name",
+       "label": "Patient's full name",
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "phone",
+       "label": "Mobile number",
+       "type": "phone",
+       "required": true
+      },
+      {
+       "key": "doctor",
+       "label": "Doctor or department",
+       "type": "text",
+       "required": true
+      }
+     ]
+    },
+    {
+     "id": "ask",
+     "kind": "ask",
+     "title": "Ask a question",
+     "note": "Visiting hours, directions and services"
+    }
+   ],
+   "content": [
+    {
+     "title": "Sample visitor guide",
+     "text": "Visiting hours are 11 am to 1 pm and 5 pm to 7 pm. Two visitors per patient are allowed at a time.\n\nThe pharmacy is on the ground floor beside the main entrance and is open day and night.\n\nThe laboratory is on the first floor. Sample collection is open from 7 am to 6 pm.\n\nFor an emergency, go to the emergency entrance on the ground floor or tell any staff member now."
+    }
+   ],
+   "questions": []
+  }
+ },
+ "neet": {
+  "label": "NEET study and exams",
+  "summary": "Practice, timed mock tests and doubts. Nothing else.",
+  "role": {
+   "name": "NEET study desk",
+   "greeting": "Ready to study for NEET?",
+   "guidance": "You are a patient NEET tutor for Physics, Chemistry and Biology. Explain one step at a time and check understanding. Talk only about the syllabus and study habits. Politely decline anything else.",
+   "accent": "forest",
+   "language": "en-IN",
+   "idle_seconds": 180,
+   "retention_days": 365,
+   "camera": false,
+   "tasks": [
+    {
+     "id": "practice",
+     "kind": "practice",
+     "title": "Practise questions",
+     "note": "Check each answer and see why",
+     "subjects": [
+      "Physics",
+      "Chemistry",
+      "Biology"
+     ],
+     "question_count": 10
+    },
+    {
+     "id": "mock-test",
+     "kind": "exam",
+     "title": "Take a mock test",
+     "note": "Timed, with marks at the end",
+     "subjects": [
+      "Physics",
+      "Chemistry",
+      "Biology"
+     ],
+     "question_count": 15,
+     "minutes": 15,
+     "correct_marks": 4,
+     "wrong_marks": -1
+    },
+    {
+     "id": "ask",
+     "kind": "ask",
+     "title": "Ask a doubt",
+     "note": "Explain a topic from the NEET content"
+    }
+   ],
+   "content": [
+    {
+     "title": "Sample note: Equations of motion",
+     "text": "Equations of motion for uniform acceleration: v = u + at, s = ut + ½at², and v² = u² + 2as. Here u is the starting velocity, v is the final velocity, a is acceleration, t is time and s is displacement."
+    },
+    {
+     "title": "Sample note: The mole",
+     "text": "A mole is the amount of substance that contains 6.022 × 10²³ particles. Number of moles = mass in grams ÷ molar mass in grams per mole."
+    }
+   ],
+   "questions": [
+    {
+     "subject": "Physics",
+     "text": "A body starts from rest with a uniform acceleration of 2 m/s². How far does it travel in 5 s?",
+     "options": [
+      "10 m",
+      "20 m",
+      "25 m",
+      "50 m"
+     ],
+     "answer": 2,
+     "explanation": "s = ½at² = ½ × 2 × 5² = 25 m."
+    },
+    {
+     "subject": "Physics",
+     "text": "What net force gives a 4 kg body an acceleration of 3 m/s²?",
+     "options": [
+      "12 N",
+      "7 N",
+      "1.33 N",
+      "0.75 N"
+     ],
+     "answer": 0,
+     "explanation": "F = ma = 4 × 3 = 12 N."
+    },
+    {
+     "subject": "Physics",
+     "text": "Resistors of 6 Ω and 3 Ω are joined in parallel. What is the equivalent resistance?",
+     "options": [
+      "9 Ω",
+      "4.5 Ω",
+      "18 Ω",
+      "2 Ω"
+     ],
+     "answer": 3,
+     "explanation": "R = (6 × 3) / (6 + 3) = 2 Ω."
+    },
+    {
+     "subject": "Physics",
+     "text": "If the speed of a body doubles, its kinetic energy becomes",
+     "options": [
+      "two times",
+      "four times",
+      "half",
+      "unchanged"
+     ],
+     "answer": 1,
+     "explanation": "Kinetic energy is ½mv², so it grows with the square of speed."
+    },
+    {
+     "subject": "Physics",
+     "text": "Which is the SI unit of electric flux?",
+     "options": [
+      "N/C",
+      "C/m²",
+      "N m²/C",
+      "V/m"
+     ],
+     "answer": 2,
+     "explanation": "Flux is electric field (N/C) times area (m²)."
+    },
+    {
+     "subject": "Chemistry",
+     "text": "How many moles are there in 36 g of water? (Molar mass 18 g/mol)",
+     "options": [
+      "1",
+      "2",
+      "3",
+      "18"
+     ],
+     "answer": 1,
+     "explanation": "36 g ÷ 18 g/mol = 2 mol."
+    },
+    {
+     "subject": "Chemistry",
+     "text": "What is the pH of 0.001 M HCl at 25 °C?",
+     "options": [
+      "1",
+      "2",
+      "11",
+      "3"
+     ],
+     "answer": 3,
+     "explanation": "HCl ionises fully, so [H⁺] = 10⁻³ M and pH = 3."
+    },
+    {
+     "subject": "Chemistry",
+     "text": "What is the hybridisation of carbon in methane?",
+     "options": [
+      "sp³",
+      "sp",
+      "sp²",
+      "dsp²"
+     ],
+     "answer": 0,
+     "explanation": "Carbon forms four equivalent sigma bonds in a tetrahedral shape."
+    },
+    {
+     "subject": "Chemistry",
+     "text": "An atom has the electronic configuration 2, 8, 7. Which element is it?",
+     "options": [
+      "Sodium",
+      "Argon",
+      "Chlorine",
+      "Sulphur"
+     ],
+     "answer": 2,
+     "explanation": "It has 17 electrons, so its atomic number is 17."
+    },
+    {
+     "subject": "Chemistry",
+     "text": "Which gas forms when zinc reacts with dilute sulphuric acid?",
+     "options": [
+      "Hydrogen",
+      "Oxygen",
+      "Sulphur dioxide",
+      "Carbon dioxide"
+     ],
+     "answer": 0,
+     "explanation": "Zn + H₂SO₄ → ZnSO₄ + H₂."
+    },
+    {
+     "subject": "Biology",
+     "text": "Where does the Krebs cycle take place in a eukaryotic cell?",
+     "options": [
+      "Cytosol",
+      "Ribosome",
+      "Nucleus",
+      "Mitochondrial matrix"
+     ],
+     "answer": 3,
+     "explanation": "The enzymes of the cycle are mostly in the mitochondrial matrix."
+    },
+    {
+     "subject": "Biology",
+     "text": "What is the average life span of a human red blood cell?",
+     "options": [
+      "About 20 days",
+      "About 120 days",
+      "About 60 days",
+      "About 365 days"
+     ],
+     "answer": 1,
+     "explanation": "Old red cells are mainly removed in the spleen after about 120 days."
+    },
+    {
+     "subject": "Biology",
+     "text": "In DNA, adenine pairs with",
+     "options": [
+      "Guanine",
+      "Cytosine",
+      "Thymine",
+      "Uracil"
+     ],
+     "answer": 2,
+     "explanation": "Adenine and thymine are joined by two hydrogen bonds. Uracil is found in RNA."
+    },
+    {
+     "subject": "Biology",
+     "text": "What is the functional unit of the kidney?",
+     "options": [
+      "Neuron",
+      "Nephron",
+      "Alveolus",
+      "Villus"
+     ],
+     "answer": 1,
+     "explanation": "Each nephron filters blood and forms urine."
+    },
+    {
+     "subject": "Biology",
+     "text": "With complete dominance, what is the phenotypic ratio of the cross Tt × Tt?",
+     "options": [
+      "1 : 1",
+      "1 : 2 : 1",
+      "9 : 3 : 3 : 1",
+      "3 : 1"
+     ],
+     "answer": 3,
+     "explanation": "TT and Tt look the same, so three show the dominant trait for each one that does not."
+    }
+   ]
+  }
+ },
+ "jee": {
+  "label": "JEE study and exams",
+  "summary": "Practice, timed mock tests and doubts. Nothing else.",
+  "role": {
+   "name": "JEE study desk",
+   "greeting": "Ready to study for JEE?",
+   "guidance": "You are a patient JEE tutor for Physics, Chemistry and Mathematics. Explain one step at a time and check understanding. Talk only about the syllabus and study habits. Politely decline anything else.",
+   "accent": "indigo",
+   "language": "en-IN",
+   "idle_seconds": 180,
+   "retention_days": 365,
+   "camera": false,
+   "tasks": [
+    {
+     "id": "practice",
+     "kind": "practice",
+     "title": "Practise questions",
+     "note": "Check each answer and see why",
+     "subjects": [
+      "Physics",
+      "Chemistry",
+      "Mathematics"
+     ],
+     "question_count": 10
+    },
+    {
+     "id": "mock-test",
+     "kind": "exam",
+     "title": "Take a mock test",
+     "note": "Timed, with marks at the end",
+     "subjects": [
+      "Physics",
+      "Chemistry",
+      "Mathematics"
+     ],
+     "question_count": 15,
+     "minutes": 15,
+     "correct_marks": 4,
+     "wrong_marks": -1
+    },
+    {
+     "id": "ask",
+     "kind": "ask",
+     "title": "Ask a doubt",
+     "note": "Explain a topic from the JEE content"
+    }
+   ],
+   "content": [
+    {
+     "title": "Sample note: Equations of motion",
+     "text": "Equations of motion for uniform acceleration: v = u + at, s = ut + ½at², and v² = u² + 2as. Here u is the starting velocity, v is the final velocity, a is acceleration, t is time and s is displacement."
+    },
+    {
+     "title": "Sample note: The mole",
+     "text": "A mole is the amount of substance that contains 6.022 × 10²³ particles. Number of moles = mass in grams ÷ molar mass in grams per mole."
+    }
+   ],
+   "questions": [
+    {
+     "subject": "Physics",
+     "text": "A body starts from rest with a uniform acceleration of 2 m/s². How far does it travel in 5 s?",
+     "options": [
+      "10 m",
+      "20 m",
+      "25 m",
+      "50 m"
+     ],
+     "answer": 2,
+     "explanation": "s = ½at² = ½ × 2 × 5² = 25 m."
+    },
+    {
+     "subject": "Physics",
+     "text": "What net force gives a 4 kg body an acceleration of 3 m/s²?",
+     "options": [
+      "12 N",
+      "7 N",
+      "1.33 N",
+      "0.75 N"
+     ],
+     "answer": 0,
+     "explanation": "F = ma = 4 × 3 = 12 N."
+    },
+    {
+     "subject": "Physics",
+     "text": "Resistors of 6 Ω and 3 Ω are joined in parallel. What is the equivalent resistance?",
+     "options": [
+      "9 Ω",
+      "4.5 Ω",
+      "18 Ω",
+      "2 Ω"
+     ],
+     "answer": 3,
+     "explanation": "R = (6 × 3) / (6 + 3) = 2 Ω."
+    },
+    {
+     "subject": "Physics",
+     "text": "If the speed of a body doubles, its kinetic energy becomes",
+     "options": [
+      "two times",
+      "four times",
+      "half",
+      "unchanged"
+     ],
+     "answer": 1,
+     "explanation": "Kinetic energy is ½mv², so it grows with the square of speed."
+    },
+    {
+     "subject": "Physics",
+     "text": "Which is the SI unit of electric flux?",
+     "options": [
+      "N/C",
+      "C/m²",
+      "N m²/C",
+      "V/m"
+     ],
+     "answer": 2,
+     "explanation": "Flux is electric field (N/C) times area (m²)."
+    },
+    {
+     "subject": "Chemistry",
+     "text": "How many moles are there in 36 g of water? (Molar mass 18 g/mol)",
+     "options": [
+      "1",
+      "2",
+      "3",
+      "18"
+     ],
+     "answer": 1,
+     "explanation": "36 g ÷ 18 g/mol = 2 mol."
+    },
+    {
+     "subject": "Chemistry",
+     "text": "What is the pH of 0.001 M HCl at 25 °C?",
+     "options": [
+      "1",
+      "2",
+      "11",
+      "3"
+     ],
+     "answer": 3,
+     "explanation": "HCl ionises fully, so [H⁺] = 10⁻³ M and pH = 3."
+    },
+    {
+     "subject": "Chemistry",
+     "text": "What is the hybridisation of carbon in methane?",
+     "options": [
+      "sp³",
+      "sp",
+      "sp²",
+      "dsp²"
+     ],
+     "answer": 0,
+     "explanation": "Carbon forms four equivalent sigma bonds in a tetrahedral shape."
+    },
+    {
+     "subject": "Chemistry",
+     "text": "An atom has the electronic configuration 2, 8, 7. Which element is it?",
+     "options": [
+      "Sodium",
+      "Argon",
+      "Chlorine",
+      "Sulphur"
+     ],
+     "answer": 2,
+     "explanation": "It has 17 electrons, so its atomic number is 17."
+    },
+    {
+     "subject": "Chemistry",
+     "text": "Which gas forms when zinc reacts with dilute sulphuric acid?",
+     "options": [
+      "Hydrogen",
+      "Oxygen",
+      "Sulphur dioxide",
+      "Carbon dioxide"
+     ],
+     "answer": 0,
+     "explanation": "Zn + H₂SO₄ → ZnSO₄ + H₂."
+    },
+    {
+     "subject": "Mathematics",
+     "text": "What is the derivative of x³ at x = 2?",
+     "options": [
+      "12",
+      "6",
+      "8",
+      "4"
+     ],
+     "answer": 0,
+     "explanation": "The derivative is 3x², and 3 × 2² = 12."
+    },
+    {
+     "subject": "Mathematics",
+     "text": "What is the sum of the first 20 natural numbers?",
+     "options": [
+      "190",
+      "200",
+      "210",
+      "420"
+     ],
+     "answer": 2,
+     "explanation": "n(n + 1)/2 = 20 × 21 / 2 = 210."
+    },
+    {
+     "subject": "Mathematics",
+     "text": "What is the value of the integral of 2x from 0 to 1?",
+     "options": [
+      "1",
+      "0",
+      "2",
+      "½"
+     ],
+     "answer": 0,
+     "explanation": "The integral is x², and 1² − 0² = 1."
+    },
+    {
+     "subject": "Mathematics",
+     "text": "What is the determinant of the matrix with rows (1, 2) and (3, 4)?",
+     "options": [
+      "10",
+      "2",
+      "−10",
+      "−2"
+     ],
+     "answer": 3,
+     "explanation": "1 × 4 − 2 × 3 = −2."
+    },
+    {
+     "subject": "Mathematics",
+     "text": "Two fair dice are thrown. What is the probability that the total is 7?",
+     "options": [
+      "1/12",
+      "1/6",
+      "5/36",
+      "7/36"
+     ],
+     "answer": 1,
+     "explanation": "6 of the 36 outcomes add up to 7."
+    }
+   ]
+  }
+ },
+ "office": {
+  "label": "Office front desk",
+  "summary": "Signs in visitors and answers questions",
+  "role": {
+   "name": "Office front desk",
+   "greeting": "Welcome. Who are you here to see?",
+   "guidance": "You are an office receptionist. Help visitors sign in and answer questions from the approved content. Do not share staff phone numbers or personal details.",
+   "accent": "slate",
+   "language": "en-IN",
+   "idle_seconds": 60,
+   "retention_days": 30,
+   "camera": false,
+   "tasks": [
+    {
+     "id": "visitor",
+     "kind": "form",
+     "title": "Sign in as a visitor",
+     "note": "Takes a minute",
+     "consent": "I agree that my details may be used to handle this request.",
+     "done_message": "Please take a seat. Your host will be told.",
+     "fields": [
+      {
+       "key": "full_name",
+       "label": "Your name",
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "company",
+       "label": "Company",
+       "type": "text",
+       "required": false
+      },
+      {
+       "key": "phone",
+       "label": "Mobile number",
+       "type": "phone",
+       "required": true
+      },
+      {
+       "key": "host",
+       "label": "Who are you meeting?",
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "purpose",
+       "label": "Purpose of visit",
+       "type": "choice",
+       "required": true,
+       "choices": [
+        "Meeting",
+        "Interview",
+        "Delivery",
+        "Other"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "ask",
+     "kind": "ask",
+     "title": "Ask a question",
+     "note": "Directions, parking and office hours"
+    }
+   ],
+   "content": [
+    {
+     "title": "Sample office guide",
+     "text": "Office hours are 9:30 am to 6:30 pm, Monday to Friday.\n\nVisitor parking is in the basement. Collect a parking slip from security."
+    }
+   ],
+   "questions": []
+  }
+ },
+ "hotel": {
+  "label": "Hotel front desk",
+  "summary": "Takes guest requests and answers questions about the stay",
+  "role": {
+   "name": "Hotel guest desk",
+   "greeting": "Welcome. How can I make your stay easier?",
+   "guidance": "You are a hotel guest assistant. Answer only from the approved hotel content. Never share another guest's name or room number.",
+   "accent": "rose",
+   "language": "en-IN",
+   "idle_seconds": 60,
+   "retention_days": 30,
+   "camera": false,
+   "tasks": [
+    {
+     "id": "request",
+     "kind": "form",
+     "title": "Make a request",
+     "note": "Housekeeping, repairs or food",
+     "consent": "I agree that my details may be used to handle this request.",
+     "done_message": "Thank you. Our team will take care of it.",
+     "fields": [
+      {
+       "key": "room",
+       "label": "Room number",
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "guest",
+       "label": "Guest name",
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "kind",
+       "label": "What do you need?",
+       "type": "choice",
+       "required": true,
+       "choices": [
+        "Housekeeping",
+        "Repair",
+        "Food",
+        "Taxi",
+        "Other"
+       ]
+      },
+      {
+       "key": "details",
+       "label": "Tell us more",
+       "type": "longtext",
+       "required": true
+      }
+     ]
+    },
+    {
+     "id": "ask",
+     "kind": "ask",
+     "title": "Ask a question",
+     "note": "Meals, facilities and check-out"
+    }
+   ],
+   "content": [
+    {
+     "title": "Sample hotel guide",
+     "text": "Breakfast is served from 7 am to 10:30 am. The pool is open from 6 am to 8 pm. Check-out time is 11 am."
+    }
+   ],
+   "questions": []
+  }
+ },
+ "shop": {
+  "label": "Shop assistant",
+  "summary": "Answers product questions and takes enquiries",
+  "role": {
+   "name": "Shop assistant",
+   "greeting": "Hello. What are you looking for today?",
+   "guidance": "You are a shop assistant. Prices, stock and offers must come from the approved content. Never take a payment.",
+   "accent": "ocean",
+   "language": "en-IN",
+   "idle_seconds": 60,
+   "retention_days": 30,
+   "camera": false,
+   "tasks": [
+    {
+     "id": "enquiry",
+     "kind": "form",
+     "title": "Ask for a call back",
+     "note": "Leave a product enquiry",
+     "consent": "I agree that my details may be used to handle this request.",
+     "done_message": "Thank you. We will call you.",
+     "fields": [
+      {
+       "key": "full_name",
+       "label": "Your name",
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "phone",
+       "label": "Mobile number",
+       "type": "phone",
+       "required": true
+      },
+      {
+       "key": "product",
+       "label": "Which product?",
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "quantity",
+       "label": "How many?",
+       "type": "number",
+       "required": false
+      },
+      {
+       "key": "details",
+       "label": "Your question",
+       "type": "longtext",
+       "required": false
+      }
+     ]
+    },
+    {
+     "id": "ask",
+     "kind": "ask",
+     "title": "Ask a question",
+     "note": "Products, returns and opening hours"
+    }
+   ],
+   "content": [
+    {
+     "title": "Sample shop guide",
+     "text": "The shop is open from 10 am to 9 pm every day.\n\nReturn policy: unused items can be returned within seven days with the bill."
+    }
+   ],
+   "questions": []
+  }
+ },
+ "bank": {
+  "label": "Bank help desk",
+  "summary": "Explains documents and books a call back",
+  "role": {
+   "name": "Bank help desk",
+   "greeting": "Welcome. What would you like help with?",
+   "guidance": "You are a bank help desk guide. Explain documents and terms from the approved content. Never ask for a PIN, OTP, CVV, password or account number. Never approve credit or move money.",
+   "accent": "indigo",
+   "language": "en-IN",
+   "idle_seconds": 60,
+   "retention_days": 30,
+   "camera": false,
+   "tasks": [
+    {
+     "id": "callback",
+     "kind": "form",
+     "title": "Ask for a call back",
+     "note": "Speak to bank staff",
+     "consent": "I agree that my details may be used to handle this request.",
+     "done_message": "Thank you. Our staff will call you.",
+     "fields": [
+      {
+       "key": "full_name",
+       "label": "Your name",
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "phone",
+       "label": "Mobile number",
+       "type": "phone",
+       "required": true
+      },
+      {
+       "key": "topic",
+       "label": "What is it about?",
+       "type": "choice",
+       "required": true,
+       "choices": [
+        "New account",
+        "Loan",
+        "Card",
+        "Deposit",
+        "Other"
+       ]
+      },
+      {
+       "key": "time",
+       "label": "Best time to call",
+       "type": "choice",
+       "required": true,
+       "choices": [
+        "Morning",
+        "Afternoon",
+        "Evening"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "ask",
+     "kind": "ask",
+     "title": "Ask a question",
+     "note": "Documents and banking terms"
+    }
+   ],
+   "content": [
+    {
+     "title": "Sample bank guide",
+     "text": "Documents usually needed for a loan: identity proof, address proof, income proof and recent bank statements. Staff confirm the exact list."
+    }
+   ],
+   "questions": []
+  }
+ },
+ "factory": {
+  "label": "Factory floor",
+  "summary": "Shows approved procedures and records faults",
+  "role": {
+   "name": "Factory floor desk",
+   "greeting": "Which machine or procedure is this about?",
+   "guidance": "You are a factory floor guide. Answer only from approved procedures. Never advise bypassing a guard, lockout or safety step. If unsure, tell the operator to stop and call the supervisor.",
+   "accent": "forest",
+   "language": "en-IN",
+   "idle_seconds": 60,
+   "retention_days": 30,
+   "camera": false,
+   "tasks": [
+    {
+     "id": "fault",
+     "kind": "form",
+     "title": "Report a machine fault",
+     "note": "Sends it to maintenance",
+     "consent": "",
+     "done_message": "Reported. Do not restart the machine until maintenance clears it.",
+     "fields": [
+      {
+       "key": "machine",
+       "label": "Machine name or number",
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "employee",
+       "label": "Your employee number",
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "stopped",
+       "label": "Is the machine stopped?",
+       "type": "choice",
+       "required": true,
+       "choices": [
+        "Yes",
+        "No"
+       ]
+      },
+      {
+       "key": "problem",
+       "label": "What is wrong?",
+       "type": "longtext",
+       "required": true
+      }
+     ]
+    },
+    {
+     "id": "ask",
+     "kind": "ask",
+     "title": "Ask a question",
+     "note": "Approved steps and safety checks"
+    }
+   ],
+   "content": [
+    {
+     "title": "Sample procedure",
+     "text": "Checks before starting a machine: guards are in place, the area is clear, the emergency stop works, and no lockout tag is attached. If any check fails, do not start."
+    }
+   ],
+   "questions": []
+  }
+ },
+ "blank": {
+  "label": "Any other business",
+  "summary": "Start empty and add your own tasks, questions and content",
+  "role": {
+   "name": "New role",
+   "greeting": "Hello. How can I help?",
+   "guidance": "Help visitors using only the approved content.",
+   "accent": "slate",
+   "language": "en-IN",
+   "idle_seconds": 60,
+   "retention_days": 30,
+   "camera": false,
+   "tasks": [
+    {
+     "id": "ask",
+     "kind": "ask",
+     "title": "Ask a question",
+     "note": ""
+    }
+   ],
+   "content": [],
+   "questions": []
+  }
+ }
+}

@@ -1,0 +1,122 @@
+package io.aadhi.device
+
+import android.app.AlarmManager
+import android.app.NotificationManager
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w1280dp-h800dp-land-mdpi")
+class AppTest {
+    @get:Rule val screen = createAndroidComposeRule<MainActivity>()
+    private val app get() = RuntimeEnvironment.getApplication() as AadhiApplication
+
+    private fun waitFor(text: String) = until(text) {
+        screen.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    /** Lets background work and the main thread take turns. */
+    private fun until(what: String, condition: () -> Boolean) {
+        repeat(200) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            screen.waitForIdle()
+            if (condition()) return
+            Thread.sleep(50)
+        }
+        picture("failed-" + what.take(8).replace(" ", "-"))
+        fail("Did not happen: $what")
+    }
+
+    private fun picture(name: String) {
+        val folder = File("build/screens").apply { mkdirs() }
+        screen.runOnUiThread {
+            val view = screen.activity.window.decorView
+            val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(android.graphics.Canvas(image))
+            File(folder, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    private fun setUp() {
+        screen.mainClock.autoAdvance = true
+        waitFor("Hello, I am Aadhi")
+        picture("1-setup")
+        screen.onNodeWithText("Your name").performTextInput("Asha")
+        screen.onNodeWithText("Choose a PIN (4 to 8 digits)").performTextInput("1234")
+        screen.onNodeWithText("Start").performClick()
+        waitFor("Tap my face and speak, Asha")
+    }
+
+    private fun say(text: String) {
+        screen.onNodeWithText("Or type here").performTextInput(text)
+        screen.onNodeWithText("Send").performClick()
+    }
+
+    @Test fun setsUpRemembersAndReminds() {
+        setUp()
+        picture("2-home")
+        say("Remind me to drink water at 8 PM")
+        waitFor("Drink water")
+        picture("3-reminder")
+        assertTrue("nothing is saved before Yes", app.reminders.all().isEmpty())
+        screen.onNodeWithText("Yes").performClick()
+        until("reminder saved") { app.reminders.all().size == 1 }
+        val alarms = app.getSystemService(AlarmManager::class.java)
+        until("alarm set") { shadowOf(alarms).scheduledAlarms.isNotEmpty() }
+        say("Remember that I like filter coffee")
+        waitFor("Shall I remember this?")
+        screen.onNodeWithText("Yes").performClick()
+        waitFor("I will remember that")
+        screen.onNodeWithText("Settings").performClick()
+        screen.onNodeWithText("PIN").performTextInput("9999")
+        screen.onNodeWithText("Open").performClick()
+        waitFor("not right")
+        screen.onNodeWithText("PIN").performTextInput("1234")
+        screen.onNodeWithText("Open").performClick()
+        waitFor("I like filter coffee")
+        picture("4-settings")
+    }
+
+    @Test @Config(qualifiers = "w400dp-h800dp-port-mdpi")
+    fun fitsAPhone() {
+        setUp()
+        say("Remind me to take medicine at 9 PM")
+        waitFor("Take medicine")
+        screen.onNodeWithText("Yes").assertExists()
+        screen.onNodeWithText("Send").assertIsDisplayed()
+        picture("5-phone")
+    }
+
+    @Test fun dueReminderNotifiesWhenHidden() {
+        app.reminders.add(io.aadhi.core.Proposal.Reminder("Take medicine", "2020-01-01T08:00:00+05:30"))
+        app.visible = false
+        ReminderReceiver().onReceive(app, android.content.Intent())
+        assertEquals(listOf("Reminder: Take medicine"), app.announcements.value)
+        assertEquals(1, shadowOf(app.getSystemService(NotificationManager::class.java)).size())
+        assertTrue(app.reminders.all().isEmpty())
+    }
+
+    @Test fun locksOnlyADedicatedDevice() {
+        val policy = app.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        assertFalse(Kiosk.isDedicated(screen.activity))
+        shadowOf(policy).setDeviceOwner(ComponentName(app, DeviceOwnerReceiver::class.java))
+        screen.activityRule.scenario.onActivity { Kiosk.apply(it) }
+        assertArrayEquals(arrayOf(app.packageName), policy.getLockTaskPackages(ComponentName(app, DeviceOwnerReceiver::class.java)))
+    }
+}

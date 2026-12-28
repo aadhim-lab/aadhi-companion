@@ -1,0 +1,48 @@
+package io.aadhi.device
+
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.admin.DeviceAdminReceiver
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import java.time.Instant
+
+class DeviceOwnerReceiver : DeviceAdminReceiver()
+
+/** Runs when a reminder is due. Works without internet. */
+class ReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = AadhiApplication.from(context)
+        for (reminder in app.reminders.takeDue(Instant.now())) {
+            app.announce("Reminder: ${reminder.text}")
+            if (!app.visible) notify(app, reminder.id, reminder.text)
+        }
+        app.scheduleNextReminder()
+    }
+
+    private fun notify(app: AadhiApplication, id: String, text: String) {
+        val open = PendingIntent.getActivity(app, 0, Intent(app, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        app.getSystemService(NotificationManager::class.java).notify(id.hashCode(),
+            Notification.Builder(app, AadhiApplication.CHANNEL)
+                .setSmallIcon(R.drawable.ic_aadhi)
+                .setContentTitle("Aadhi reminder")
+                .setContentText(text)
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build())
+    }
+}
+
+/** Alarms are lost on restart and can be wrong after a clock change, so set the next one again. */
+class RestoreReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action in ACTIONS) AadhiApplication.from(context).scheduleNextReminder()
+    }
+
+    private companion object {
+        val ACTIONS = setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED)
+    }
+}

@@ -1,0 +1,5 @@
+<resources>
+    <style name="Theme.Aadhi" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#101826</item>
+    </style>
+</resources>

@@ -102,9 +102,9 @@ fun RolePage(host: RoleHost) {
     Box(Modifier.fillMaxSize()) {
         if (failed) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Aadhi can't reach the platform right now.")
-                Button({ failed = false }) { Text("Try again") }
-                TextButton(host::leave) { Text("Staff settings") }
+                Text(LocalWords.current.pageOffline)
+                Button({ failed = false }) { Text(LocalWords.current.tryAgain) }
+                TextButton(host::leave) { Text(LocalWords.current.staffSettings) }
             }
         } else {
             AndroidView(modifier = Modifier.fillMaxSize(), onRelease = { host.stopSpeaking(); it.destroy() }, factory = { context ->

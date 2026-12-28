@@ -20,6 +20,7 @@ import io.aadhi.core.PinLock
 import io.aadhi.core.Profile
 import io.aadhi.core.Reminder
 import io.aadhi.core.Role
+import io.aadhi.core.Words
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +50,8 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
     val reminders = MutableStateFlow<List<Reminder>>(emptyList())
     val notice = MutableStateFlow<String?>(null)
     val role = MutableStateFlow<Role?>(null)
+    /** Languages to choose from: the language code and its name in its own script. */
+    val languages = MutableStateFlow(ownLanguages())
     val listeningForName get() = wakeWord.running
     val battery = MutableStateFlow(Battery.read(application))
     private var warnedOfLowBattery = false
@@ -79,13 +82,14 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun language() = profile.value?.language ?: "en-IN"
+    private val words get() = Words.of(language())
 
     /** The platform's voice is more natural. The device's own voice is used when that is not connected or fails. */
     private fun speak(text: String, language: String, done: () -> Unit) {
         hush()
         val voice = live
         if (voice == null) mouth.speak(text, language, done)
-        else platformVoice.say(voice, text, done) { mouth.speak(text, language, done) }
+        else platformVoice.say(voice, text, language, done) { mouth.speak(text, language, done) }
     }
 
     private fun hush() { ears.stop(); mouth.stop(); platformVoice.stop() }
@@ -109,10 +113,10 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
         hush()
         val voice = live
         val blocked = when {
-            micOff.value -> "My microphone is off. Turn it on, or type to me."
-            !micAllowedByPlatform.value -> "The microphone has been turned off for this device."
-            !micPermitted -> "I need permission to use the microphone. You can type instead."
-            voice == null && !ears.available -> "This device cannot understand speech yet. You can type instead."
+            micOff.value -> words.micOffTypeInstead
+            !micAllowedByPlatform.value -> words.micDisabled
+            !micPermitted -> words.micNeedsPermission
+            voice == null && !ears.available -> words.noSpeechHere
             else -> null
         }
         if (blocked == null && voice != null) {
@@ -168,7 +172,7 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
         if (now?.low != true) warnedOfLowBattery = false
         // A role page has its own voice, so there the warning is only shown.
         else if (!warnedOfLowBattery && role.value == null && app.visible) {
-            warnedOfLowBattery = talk.announce("My battery is at ${now.percent} percent. Please connect my charger.")
+            warnedOfLowBattery = talk.announce(words.lowBattery(now.percent))
         }
     }
 
@@ -191,8 +195,7 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
         val current = profile.value ?: return
         val now = LocalDateTime.now()
         if (Greeting.isDue(current, now)) {
-            val part = when (now.hour) { in 0..11 -> "morning"; in 12..16 -> "afternoon"; else -> "evening" }
-            if (talk.announce("Good $part, ${current.name}. How are you today?")) save(Greeting.markDone(current, now.toLocalDate()))
+            if (talk.announce(words.greeting(now.hour, current.name))) save(Greeting.markDone(current, now.toLocalDate()))
         }
     }
 
@@ -204,6 +207,8 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
             micAllowedByPlatform.value = config.micEnabled
             if (platform === backend) {
                 role.value = config.role
+                languages.value = config.languages.ifEmpty { ownLanguages() }
+                useLanguage(config.language)
                 live = if (config.voice) app.platform()?.let { (url, token) -> live ?: LiveVoice(url, token) } else null
             }
             val power = battery.value
@@ -220,10 +225,24 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun save(next: Profile) { app.profiles.save(next); profile.value = next }
 
-    fun finishSetup(name: String, pin: String) {
+    /** A linked device asks the platform first, because the platform answers and speaks in that language too. */
+    fun chooseLanguage(tag: String) {
+        val platform = backend as? HttpBackend
+        if (platform == null) profile.value?.let { save(it.copy(language = tag)) }
+        else background({ it.languageOnPlatform }) {
+            platform.chooseLanguage(tag)
+            useLanguage(tag)
+        }
+    }
+
+    private suspend fun useLanguage(tag: String) = withContext(Dispatchers.Main) {
+        profile.value?.let { if (it.language != tag) save(it.copy(language = tag)) }
+    }
+
+    fun finishSetup(name: String, pin: String, language: String) {
         viewModelScope.launch {
             withContext(Dispatchers.Default) { app.pin.set(pin) }
-            save(Profile(name = name.trim()))
+            save(Profile(name = name.trim(), language = language))
         }
     }
 
@@ -244,11 +263,11 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
         reminders.value = app.reminders.all()
     }
 
-    fun link(url: String, code: String) = background {
+    fun link(url: String, code: String) = background({ it.codeRefused }) {
         app.link(url, code)
         withContext(Dispatchers.Main) { useBackend() }
         syncDevice()
-        notice.value = "Linked to the Aadhi platform."
+        notice.value = words.linked
         memories.value = backend.memories()
     }
 
@@ -261,6 +280,7 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
         conversation.value = ConversationState()
         demo.value = backend.isDemo
         role.value = null
+        languages.value = ownLanguages()
         live = null
     }
 
@@ -280,19 +300,22 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
                 val voice = live
                 when {
                     micOff || (voice == null && !ears.available) || !askForMic() -> heard("")
-                    voice != null -> platformVoice.hear(voice, heard)
+                    voice != null -> platformVoice.hear(voice, language, heard)
                     else -> ears.listen(language, {}, heard) { heard("") }
                 }
             }
         }
     }
 
-    private fun background(work: suspend () -> Unit) {
+    private fun ownLanguages() = Words.all.associate { it.tag to it.name }
+
+    /** [refused] is what to say when the platform was reached but did not agree. */
+    private fun background(refused: (Words) -> String = { it.failed }, work: suspend () -> Unit) {
         notice.value = null
         viewModelScope.launch(Dispatchers.IO) {
             try { work() }
-            catch (e: BackendException) { notice.value = e.message }
-            catch (e: IllegalArgumentException) { notice.value = e.message }
+            catch (e: BackendException) { notice.value = if (e.status == null) words.offline else refused(words) }
+            catch (e: IllegalArgumentException) { notice.value = words.badAddress }
         }
     }
 

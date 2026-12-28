@@ -11,8 +11,8 @@ android {
         applicationId = "io.aadhi.device"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         // The wake word library is large, so only real devices are covered. For an emulator add -Pemulator.
         ndk { abiFilters += if (project.hasProperty("emulator")) listOf("x86_64") else listOf("arm64-v8a", "armeabi-v7a") }
     }

@@ -104,7 +104,7 @@ class CoreTest {
     @Test fun reportsOfflineAndDoesNotInterrupt() {
         val talk = talk(HttpBackend("http://127.0.0.1:9", DeviceCredentials("d", "t"), 500))
         talk.submit("hello", "voice")
-        assertTrue(talk.state.problem); assertEquals(Conversation.OFFLINE, talk.state.reply)
+        assertTrue(talk.state.problem); assertEquals(talk.words.offline, talk.state.reply)
         assertFalse(talk.announce("Good morning"))
         talk.spoken(); assertTrue(talk.announce("Good morning"))
     }
@@ -143,6 +143,25 @@ class CoreTest {
         val text = """{"config_version":3,"role":{"id":"r1","name":"Exam desk","tasks":[{"kind":"exam"}],"allow":{"camera":false}}}"""
         assertEquals(Role("r1", "Exam desk"), AadhiJson.decodeFromString<DeviceConfig>(text).role)
         assertNull(AadhiJson.decodeFromString<DeviceConfig>("""{"config_version":3,"role":null}""").role)
+    }
+
+    @Test fun followsAndChangesThePlatformLanguage() {
+        val config = AadhiJson.decodeFromString<DeviceConfig>("""{"config_version":3,"language":"kn-IN","languages":{"en-IN":"English","kn-IN":"ಕನ್ನಡ"}}""")
+        assertEquals("kn-IN" to "ಕನ್ನಡ", config.language to config.languages["kn-IN"])
+        var seen = ""; var status = 204
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { x ->
+            seen = "${x.requestMethod} ${x.requestURI} ${x.requestBody.readBytes().decodeToString()}"
+            x.sendResponseHeaders(status, -1); x.close()
+        }
+        server.start()
+        try {
+            val platform = HttpBackend("http://127.0.0.1:${server.address.port}", DeviceCredentials("d1", "secret"))
+            platform.chooseLanguage("te-IN")
+            assertEquals("""PUT /v1/devices/me/language {"language":"te-IN"}""", seen)
+            status = 409
+            assertEquals(409, assertFailsWith<BackendException> { platform.chooseLanguage("te-IN") }.status)
+        } finally { server.stop(0) }
     }
 
     @Test fun reportsHealthAndChecksUpdates() {
@@ -209,6 +228,6 @@ class CoreTest {
         assertEquals(1, book.all().size)
         val revoked = talk(HttpBackend(url, DeviceCredentials("unknown", "wrong")))
         revoked.submit("hello", "touch")
-        assertEquals(Conversation.UNLINKED, revoked.state.reply)
+        assertEquals(revoked.words.unlinked, revoked.state.reply)
     }
 }

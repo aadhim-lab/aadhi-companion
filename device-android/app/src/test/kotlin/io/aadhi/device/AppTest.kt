@@ -93,6 +93,46 @@ class AppTest {
         picture("4-settings")
     }
 
+    /** Every language must fit the narrowest and the usual screen, so each one is also saved as a picture. */
+    private fun walkThrough(size: String) {
+        screen.mainClock.autoAdvance = true
+        waitFor("Hello, I am Aadhi")
+        val last = io.aadhi.core.Words.of("ta-IN")
+        screen.onNodeWithText(last.name).performClick()
+        waitFor(last.hello)
+        picture("lang-$size-setup")
+        screen.onNodeWithText(last.yourName).performScrollTo().performTextInput("Asha")
+        screen.onNodeWithText(last.choosePin).performScrollTo().performTextInput("1234")
+        screen.onNodeWithText(last.start).performScrollTo().performClick()
+        waitFor(last.tapFace("Asha"))
+        assertEquals("ta-IN", app.profiles.load()!!.language)
+        screen.onNodeWithText(last.settings).performClick()
+        screen.onNodeWithText("PIN").performTextInput("1234")
+        screen.onNodeWithText(last.open).performClick()
+        waitFor(last.backToAadhi)
+        for (words in io.aadhi.core.Words.all) {
+            screen.onNodeWithText(words.name).performScrollTo().performClick()
+            waitFor(words.whatIRemember)
+            picture("lang-$size-settings-${words.tag}")
+            screen.onNodeWithText(words.backToAadhi).performScrollTo().performClick()
+            waitFor(words.tapFace("Asha"))
+            screen.onNodeWithText(words.typeHere).performTextInput("Remind me to drink water at 8 PM every day")
+            screen.onNodeWithText(words.send).performClick()
+            waitFor(words.everyDay)
+            screen.onNodeWithText(words.no).assertExists()
+            screen.onNodeWithText(words.send).assertIsDisplayed()
+            screen.onNodeWithText(words.settings).assertIsDisplayed()
+            picture("lang-$size-talk-${words.tag}")
+            screen.onNodeWithText(words.settings).performClick()
+            screen.onNodeWithText("PIN").performTextInput("1234")
+            screen.onNodeWithText(words.open).performClick()
+            waitFor(words.backToAadhi)
+        }
+    }
+
+    @Test fun speaksFiveLanguages() = walkThrough("wide")
+    @Test @Config(qualifiers = "w400dp-h800dp-port-mdpi") fun speaksFiveLanguagesOnAPhone() = walkThrough("phone")
+
     @Test @Config(qualifiers = "w400dp-h800dp-port-mdpi")
     fun fitsAPhone() {
         setUp()

@@ -11,7 +11,14 @@ Android app for the Aadhi companion device. `core` holds the rules and the platf
 
 ## Try it
 
-Install the APK on any device with Android 10 or newer. Without a platform link it uses simple built-in English replies and says so. Try "Remind me to drink water at 8 PM" or "Remember that I like filter coffee".
+Install the APK on any device with Android 10 or newer. Without a platform link it uses simple built-in replies and says so. Try "Remind me to drink water at 8 PM" or "Remember that I like filter coffee".
+
+
+## Languages
+
+The app has its own words in English, Hindi, Tamil, Telugu and Kannada. Choose one at setup or in Settings. A linked device follows the language set on the platform and offers the languages the platform lists. A language the app has no words for uses English on the app's own screens.
+
+To add a language, copy a `Words` file in `core/src/main/kotlin/io/aadhi/core`, translate it, and add it to `Words.all`. The build fails if any text is missing. Add its script to `WordsTest`.
 
 ## Make a dedicated device
 
@@ -52,6 +59,9 @@ A test build from `assembleDebug` uses a different key, so a device that has one
 ## Limits of this version
 
 - Tested with automatic tests and a virtual device, not yet on the real hardware. The role page, microphone and sound have not been tried on a real device.
+- The Hindi, Tamil, Telugu and Kannada words are Claude's own translation. A native speaker must check each language before real users see it.
+- Without a platform link, reminders and memories are understood only in English. Time, date, greetings and help work in all five languages.
+- A device needs a voice for its language. If Android has none installed and the platform's voice is not connected, the text is only shown.
 - "Hey Aadhi" was trained on computer-made English, Hindi and Malayalam voices. On such voices it had not learned from, it heard 90 to 95 in 100 in quiet and 65 to 90 in 100 in noise. It needs recordings of real people from the real microphone.
 - No camera or shared-device mode yet.
 - The mouth moves while speaking but is not matched to exact sounds.

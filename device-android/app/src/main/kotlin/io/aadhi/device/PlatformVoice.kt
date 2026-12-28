@@ -41,7 +41,7 @@ class PlatformVoice(private val microphone: Microphone, private val speaker: Spe
         var problem: String? = null
         val over = { stop(); conversation.hungUp(turn) }
         val sender = Sender()
-        if (!open(sender)) return conversation.fail(turn, "The microphone is not working right now. You can type instead.")
+        if (!open(sender)) return conversation.fail(turn, conversation.words.micProblem)
         speaker.chime()
         call = voice.open(LiveVoice.Mode.TALK, object : OnMain() {
             override fun onReady() { sender.start(call); waitForSpeech(over) }
@@ -53,12 +53,12 @@ class PlatformVoice(private val microphone: Microphone, private val speaker: Spe
                 problem = null
                 speaker.whenHeard { ifCurrent { conversation.followUp(turn); waitForSpeech(over) } }
             }
-            override fun onProblem(message: String) { problem = message }
+            override fun onProblem(code: String) { problem = conversation.words.voiceProblem(code) }
             override fun onEnded(why: VoiceEnd) {
                 val message = when {
-                    why == VoiceEnd.SIGNED_OUT -> Conversation.UNLINKED
+                    why == VoiceEnd.SIGNED_OUT -> conversation.words.unlinked
                     problem != null -> problem
-                    why == VoiceEnd.LOST -> Conversation.OFFLINE
+                    why == VoiceEnd.LOST -> conversation.words.offline
                     else -> null
                 }
                 stop()
@@ -68,7 +68,7 @@ class PlatformVoice(private val microphone: Microphone, private val speaker: Spe
     }
 
     /** Hears one answer for a form. [heard] gets an empty text when nothing was understood. */
-    fun hear(voice: LiveVoice, heard: (String) -> Unit) {
+    fun hear(voice: LiveVoice, language: String, heard: (String) -> Unit) {
         stop()
         val finish = { text: String -> stop(); heard(text) }
         val sender = Sender()
@@ -78,11 +78,11 @@ class PlatformVoice(private val microphone: Microphone, private val speaker: Spe
             override fun onPartial(text: String) = main.removeCallbacks(hangUp)
             override fun onFinal(text: String) = finish(text)
             override fun onEnded(why: VoiceEnd) = finish("")
-        })
+        }, language)
     }
 
     /** Speaks a text with the microphone closed. [failed] runs instead of [done] when no sound came. */
-    fun say(voice: LiveVoice, text: String, done: () -> Unit, failed: () -> Unit) {
+    fun say(voice: LiveVoice, text: String, language: String, done: () -> Unit, failed: () -> Unit) {
         stop()
         val pieces = ArrayDeque(speechPieces(text, VoiceCall.SAY_LIMIT))
         if (pieces.isEmpty()) return done()
@@ -96,7 +96,7 @@ class PlatformVoice(private val microphone: Microphone, private val speaker: Spe
                 if (spoke) speaker.whenHeard { ifCurrent { stop(); done() } } else { stop(); failed() }
             }
             override fun onEnded(why: VoiceEnd) { if (spoke) speaker.whenHeard { ifCurrent { stop(); done() } } else { stop(); failed() } }
-        })
+        }, language)
     }
 
     private fun open(sender: Sender): Boolean {
@@ -147,7 +147,7 @@ class PlatformVoice(private val microphone: Microphone, private val speaker: Spe
         open fun onSound() {}
         open fun onStop() {}
         open fun onDone() {}
-        open fun onProblem(message: String) {}
+        open fun onProblem(code: String) {}
         abstract fun onEnded(why: VoiceEnd)
 
         final override fun ready(sampleRate: Int) { rate = sampleRate; ifCurrent { onReady() } }
@@ -161,7 +161,7 @@ class PlatformVoice(private val microphone: Microphone, private val speaker: Spe
         }
         final override fun stop() { if (mine == current) speaker.silence(); ifCurrent { onStop() } }
         final override fun done() { sounding = false; ifCurrent { onDone() } }
-        final override fun problem(code: String, message: String) = ifCurrent { onProblem(message) }
+        final override fun problem(code: String, message: String) = ifCurrent { onProblem(code) }
         final override fun ended(why: VoiceEnd) = ifCurrent { onEnded(why) }
     }
 

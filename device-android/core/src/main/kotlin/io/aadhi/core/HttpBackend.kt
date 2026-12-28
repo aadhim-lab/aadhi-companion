@@ -26,6 +26,8 @@ data class DeviceConfig(
     @SerialName("config_version") val configVersion: Int,
     @SerialName("companion_name") val companionName: String = "Aadhi",
     val language: String = "en-IN",
+    /** Languages this device may offer, each named in its own script. An older platform sends none. */
+    val languages: Map<String, String> = emptyMap(),
     val mode: String = "personal",
     @SerialName("camera_enabled") val cameraEnabled: Boolean = true,
     @SerialName("mic_enabled") val micEnabled: Boolean = true,
@@ -66,6 +68,7 @@ class HttpBackend(
         @SerialName("battery_percent") val batteryPercent: Int?,
         val charging: Boolean?,
     )
+    @Serializable private data class LanguageChoice(val language: String)
     @Serializable private data class UpdateReply(val update: Release? = null)
 
     fun config(): DeviceConfig =
@@ -74,6 +77,11 @@ class HttpBackend(
     fun heartbeat(health: DeviceHealth, configVersion: Int) {
         call("POST", "/v1/devices/${enc(credentials.deviceId)}/heartbeat", WithoutNulls.encodeToString(Heartbeat.serializer(),
             Heartbeat(health.versionName, configVersion, health.versionCode, health.batteryPercent, health.charging)))
+    }
+
+    /** Refused with 409 when the language belongs to the device's business role. */
+    fun chooseLanguage(tag: String) {
+        call("PUT", "/v1/devices/me/language", AadhiJson.encodeToString(LanguageChoice.serializer(), LanguageChoice(tag)))
     }
 
     /** The newer version to install, or null. A platform that can't publish updates yet also gives null. */

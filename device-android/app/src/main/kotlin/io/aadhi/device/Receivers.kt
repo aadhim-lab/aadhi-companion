@@ -8,6 +8,7 @@ import android.app.admin.DevicePolicyManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import io.aadhi.core.Words
 import java.time.Instant
 
 class DeviceOwnerReceiver : DeviceAdminReceiver()
@@ -16,19 +17,20 @@ class DeviceOwnerReceiver : DeviceAdminReceiver()
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = AadhiApplication.from(context)
+        val words = Words.of(app.profiles.load()?.language.orEmpty())
         for (reminder in app.reminders.takeDue(Instant.now())) {
-            app.announce("Reminder: ${reminder.text}")
-            if (!app.visible) notify(app, reminder.id, reminder.text)
+            app.announce(words.reminderDue(reminder.text))
+            if (!app.visible) notify(app, reminder.id, words.reminder, reminder.text)
         }
         app.scheduleNextReminder()
     }
 
-    private fun notify(app: AadhiApplication, id: String, text: String) {
+    private fun notify(app: AadhiApplication, id: String, title: String, text: String) {
         val open = PendingIntent.getActivity(app, 0, Intent(app, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         app.getSystemService(NotificationManager::class.java).notify(id.hashCode(),
             Notification.Builder(app, AadhiApplication.CHANNEL)
                 .setSmallIcon(R.drawable.ic_aadhi)
-                .setContentTitle("Aadhi reminder")
+                .setContentTitle(title)
                 .setContentText(text)
                 .setContentIntent(open)
                 .setAutoCancel(true)

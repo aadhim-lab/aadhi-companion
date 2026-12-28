@@ -52,8 +52,9 @@ class LiveVoice(baseUrl: String, private val token: String) {
     /** LISTEN gives words without a reply, for forms and for speaking a given text. */
     enum class Mode(internal val wire: String) { TALK("talk"), LISTEN("listen") }
 
-    fun open(mode: Mode, events: VoiceEvents): VoiceCall {
-        val call = VoiceCall(mode, events)
+    /** Without a [language], the platform uses the one set for this device. */
+    fun open(mode: Mode, events: VoiceEvents, language: String? = null): VoiceCall {
+        val call = VoiceCall(mode, language, events)
         call.socket = client.newWebSocket(Request.Builder().url(address).header("Authorization", "Bearer $token").build(), call.listener)
         return call
     }
@@ -65,7 +66,7 @@ class LiveVoice(baseUrl: String, private val token: String) {
     }
 }
 
-class VoiceCall internal constructor(private val mode: LiveVoice.Mode, private val events: VoiceEvents) {
+class VoiceCall internal constructor(private val mode: LiveVoice.Mode, private val language: String?, private val events: VoiceEvents) {
     internal lateinit var socket: WebSocket
     private val over = AtomicBoolean()
 
@@ -84,7 +85,7 @@ class VoiceCall internal constructor(private val mode: LiveVoice.Mode, private v
 
     internal val listener = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            webSocket.send("""{"type":"start","mode":"${mode.wire}"}""")
+            send("start", *listOfNotNull("mode" to mode.wire, language?.let { "language" to it }).toTypedArray())
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) { if (!over.get()) events.sound(bytes.toByteArray()) }

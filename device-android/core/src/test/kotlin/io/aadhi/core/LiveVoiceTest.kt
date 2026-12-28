@@ -76,8 +76,8 @@ class LiveVoiceTest {
 
     private fun endsWith(code: Int): String {
         server.enqueue(MockResponse().withWebSocketUpgrade(platform))
-        voice.open(LiveVoice.Mode.LISTEN, log)
-        assertEquals("""{"type":"start","mode":"listen"}""", platform.next())
+        voice.open(LiveVoice.Mode.LISTEN, log, "ta-IN")
+        assertEquals("""{"type":"start","mode":"listen","language":"ta-IN"}""", platform.next())
         platform.socket.close(code, null)
         return log.next()
     }

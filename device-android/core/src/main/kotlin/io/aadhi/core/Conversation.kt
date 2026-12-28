@@ -27,6 +27,8 @@ class Conversation(
     private val language: () -> String,
     private val onChange: (ConversationState) -> Unit,
 ) {
+    /** What Aadhi itself says, in the user's language. */
+    val words get() = Words.of(language())
     @Volatile var state = ConversationState(); private set
     private var turn = 0
     private var sessionId: String? = null
@@ -39,12 +41,12 @@ class Conversation(
     @Synchronized fun announce(text: String): Boolean {
         if (state.phase != Phase.IDLE) return false
         turn++
-        set(ConversationState(Phase.SPEAKING, reply = text))
+        set(ConversationState(Phase.SPEAKING, reply = text, language = words.tag))
         return true
     }
 
     @Synchronized fun fail(forTurn: Int, message: String) {
-        if (forTurn == turn) set(state.copy(phase = Phase.SPEAKING, reply = message, proposal = null, problem = true, language = "en-IN", spokenByPlatform = false))
+        if (forTurn == turn) set(state.copy(phase = Phase.SPEAKING, reply = message, proposal = null, problem = true, language = words.tag, spokenByPlatform = false))
     }
 
     @Synchronized fun spoken() {
@@ -93,7 +95,7 @@ class Conversation(
             }
         } catch (e: BackendException) {
             synchronized(this) { if (e.status == 404) sessionId = null }
-            fail(mine, if (e.status == 401) UNLINKED else OFFLINE)
+            fail(mine, if (e.status == 401) words.unlinked else words.offline)
         }
     }
 
@@ -102,36 +104,31 @@ class Conversation(
         val (mine, proposal) = synchronized(this) {
             val waiting = state.proposal ?: return
             turn++
-            set(state.copy(phase = if (accepted) Phase.THINKING else Phase.SPEAKING, proposal = null, language = "en-IN", spokenByPlatform = false,
-                reply = if (accepted) state.reply else "Okay, I won't."))
+            set(state.copy(phase = if (accepted) Phase.THINKING else Phase.SPEAKING, proposal = null, language = words.tag, spokenByPlatform = false,
+                reply = if (accepted) state.reply else words.declined))
             turn to waiting
         }
         if (!accepted) return
         val message = try {
             when (proposal) {
-                is Proposal.Memory -> { backend.confirmMemory(proposal.id); "Done. I will remember that." }
-                is Proposal.Reminder -> { reminders.add(proposal); "Done. Your reminder is set." }
+                is Proposal.Memory -> { backend.confirmMemory(proposal.id); words.memorySaved }
+                is Proposal.Reminder -> { reminders.add(proposal); words.reminderSet }
                 is Proposal.Action -> {
                     val result = backend.confirmAction(proposal)
-                    val reference = result.reference?.let { " Your reference is $it." }.orEmpty()
+                    val reference = result.reference?.let { " " + words.reference(it) }.orEmpty()
                     when (result.status) {
-                        "sent" -> "Your request has been sent.$reference"
-                        "demo" -> "This was only a demonstration. Nothing was sent to anyone."
-                        else -> "I could not confirm that it was done. Its status is ${result.status}."
+                        "sent" -> words.requestSent + reference
+                        "demo" -> words.onlyDemo
+                        else -> words.unsureStatus(result.status)
                     }
                 }
             }
         } catch (e: BackendException) {
-            fail(mine, "I could not confirm that it was done. Please check before trying again.")
+            fail(mine, words.unconfirmed)
             return
         }
-        synchronized(this) { if (mine == turn) set(state.copy(phase = Phase.SPEAKING, reply = message, language = "en-IN", spokenByPlatform = false)) }
+        synchronized(this) { if (mine == turn) set(state.copy(phase = Phase.SPEAKING, reply = message, language = words.tag, spokenByPlatform = false)) }
     }
 
     private fun set(next: ConversationState) { state = next; onChange(next) }
-
-    companion object {
-        const val UNLINKED = "This device is no longer linked to Aadhi. Please link it again in Settings."
-        const val OFFLINE = "I can't reach the Aadhi platform right now. Your reminders still work."
-    }
 }

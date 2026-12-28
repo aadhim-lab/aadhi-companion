@@ -10,6 +10,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import io.aadhi.core.Words
 import java.util.Locale
 
 /** Speech to text through the device's own service. Use from the main thread. */
@@ -19,6 +20,7 @@ class Ears(private val context: Context) {
 
     fun listen(language: String, onPartial: (String) -> Unit, onResult: (String) -> Unit, onError: (String) -> Unit) {
         stop()
+        val words = Words.of(language)
         val current = SpeechRecognizer.createSpeechRecognizer(context).also { recognizer = it }
         current.setRecognitionListener(object : RecognitionListener {
             private fun text(results: Bundle?) =
@@ -30,15 +32,15 @@ class Ears(private val context: Context) {
 
             override fun onResults(results: Bundle?) = finish {
                 val said = text(results)
-                if (said.isBlank()) onError("I did not hear anything. Please try again.") else onResult(said)
+                if (said.isBlank()) onError(words.heardNothing) else onResult(said)
             }
 
             override fun onError(error: Int) = finish {
                 onError(when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "I did not catch that. Please try again."
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "I need permission to use the microphone."
-                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "I need internet to understand speech. You can type instead."
-                    else -> "The microphone is not working right now. You can type instead."
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> words.notCaught
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> words.micNeedsPermission
+                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> words.speechNeedsInternet
+                    else -> words.micProblem
                 })
             }
 

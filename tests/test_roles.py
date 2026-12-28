@@ -52,6 +52,28 @@ class RoleTests(Base):
         token = self.owner(); _, key = self.at_work(token, self.role(token, "reception"))
         self.assertIn("112", self.call("POST", "/v1/forms/new-patient/check", key, key="reason", value="chest pain since morning")["alert"])
 
+    def test_hospital_desks_share_the_reference_number(self):
+        token, other = self.owner(), self.owner("b@example.test", "Other Hospital")
+        _, desk = self.at_work(token, self.role(token, "reception"))
+        draft = self.fill(desk); path = f"/v1/entries/{draft['entry_id']}/confirm"
+        cabin = self.role(token, "cabin"); _, key = self.at_work(token, cabin)
+        ref = self.call("POST", path, desk, approval_token=draft["approval_token"])["reference"]
+        spoken = ref.lower().replace("-", " ")
+        checked = self.call("POST", "/v1/forms/history/check", key, key="reference", value=spoken)
+        self.assertEqual(checked, {"value": ref, "problem": None, "alert": None})  # nothing about the patient
+        self.assertTrue(self.call("POST", "/v1/forms/history/check", key, key="reference", value="AD-000000")["problem"])
+        _, theirs = self.at_work(other, self.role(other, "cabin"))
+        self.assertTrue(self.call("POST", "/v1/forms/history/check", theirs, key="reference", value=ref)["problem"])
+        d = self.call("POST", "/v1/forms/history/preview", key, 201, consent=True, values={"reference": ref, "problem": "Chest pain", "since": "Today", "allergies": "none"})
+        self.call("POST", f"/v1/entries/{d['entry_id']}/confirm", key, approval_token=d["approval_token"])
+        entry = self.call("GET", f"/v1/roles/{cabin}/entries", token)["entries"][0]
+        self.assertTrue(entry["urgent"])
+        linked = entry["linked"]
+        self.assertIn("Test Patient", [v["value"] for v in linked["values"]])
+        for _ in range(8):
+            self.call("POST", "/v1/forms/history/check", key, key="reference", value="AD-111111")
+        self.call("POST", "/v1/forms/history/check", key, 429, key="reference", value="AD-111111")
+
     def test_old_entries_are_deleted(self):
         token = self.owner(); rid = self.role(token, "reception"); _, key = self.at_work(token, rid)
         draft = self.fill(key)

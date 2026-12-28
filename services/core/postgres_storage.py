@@ -11,14 +11,14 @@ class Connection:
     def execute(self, sql, params=()):
         if sql.strip().upper()=="BEGIN IMMEDIATE":
             return self.db.execute("SELECT pg_advisory_xact_lock(73194201)")
-        sql=sql.replace("?", "%s")
+        sql=sql.replace("%", "%%").replace("?", "%s")
         if sql.startswith("INSERT OR IGNORE INTO "):
             sql=sql.replace("INSERT OR IGNORE INTO ","INSERT INTO ",1)+" ON CONFLICT DO NOTHING"
         if sql.lstrip().upper().startswith("CREATE TABLE"):
             sql=re.sub(r"\bREAL\b","DOUBLE PRECISION",sql)
             sql=sql.replace("DEFAULT CURRENT_TIMESTAMP","DEFAULT (CURRENT_TIMESTAMP::text)")
             sql=sql.replace("expires_at INTEGER","expires_at BIGINT")
-        return self.db.execute(sql,params)
+        return self.db.execute(sql,tuple(params))
     def executescript(self, sql):
         for statement in sql.split(";"):
             if statement.strip():

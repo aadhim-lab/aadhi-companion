@@ -321,7 +321,8 @@ def register_device(body: Register):
     return {"device_id": device, "device_token": token}
 
 def own_device(who, device_id):
-    if who["id"] != device_id:
+    """A device may call itself "me", so the role page needs only its token."""
+    if device_id not in ("me", who["id"]) or who["kind"] != "device":
         raise HTTPException(404, "Device not found")
 
 def config_version(db, who):
@@ -332,7 +333,7 @@ def config_version(db, who):
 def heartbeat(device_id: str, body: Heartbeat, who=Depends(client)):
     own_device(who, device_id)
     with connection() as db:
-        db.execute("UPDATE companion_devices SET last_seen=?,app_version=? WHERE id=?", (now(), body.app_version, device_id))
+        db.execute("UPDATE companion_devices SET last_seen=?,app_version=? WHERE id=?", (now(), body.app_version, who["id"]))
         return {"config_changed": body.config_version != config_version(db, who)}
 
 @app.get("/v1/devices/{device_id}/config")
@@ -600,7 +601,7 @@ def org_settings(body: Settings, who=Depends(manager)):
 @app.get("/v1/org/knowledge")
 def list_knowledge(who=Depends(manager)):
     with connection() as db:
-        return {"knowledge": [dict(r) for r in db.execute("SELECT id,domain,title FROM companion_knowledge WHERE tenant_id=? ORDER BY domain,title,id", (who["tenant_id"],))]}
+        return {"knowledge": [dict(r) for r in db.execute("SELECT id,domain,title FROM companion_knowledge WHERE tenant_id=? AND domain NOT LIKE 'role:%' ORDER BY domain,title,id", (who["tenant_id"],))]}
 
 @app.post("/v1/org/knowledge", status_code=201)
 def add_knowledge(body: Knowledge, who=Depends(manager)):
@@ -608,7 +609,7 @@ def add_knowledge(body: Knowledge, who=Depends(manager)):
         raise HTTPException(422, "Choose an area from the list")
     kid = new_id()
     with connection() as db:
-        if db.execute("SELECT COUNT(*) AS n FROM companion_knowledge WHERE tenant_id=?", (who["tenant_id"],)).fetchone()["n"] >= 200:
+        if db.execute("SELECT COUNT(*) AS n FROM companion_knowledge WHERE tenant_id=? AND domain NOT LIKE 'role:%'", (who["tenant_id"],)).fetchone()["n"] >= 200:
             raise HTTPException(409, "You have 200 documents. Remove one first.")
         db.execute("INSERT INTO companion_knowledge VALUES (?,?,?,?,?,?)", (kid, who["tenant_id"], body.domain, body.title.strip(), body.text.replace("\r\n", "\n"), now()))
         audit(db, who, "knowledge_added", kid)

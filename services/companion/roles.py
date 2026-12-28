@@ -29,7 +29,7 @@ Short = Annotated[str, Field(min_length=1, max_length=120)]
 class FormField(BaseModel):
     key: Key
     label: Short
-    type: Literal["text", "longtext", "number", "date", "phone", "choice"] = "text"
+    type: Literal["text", "longtext", "number", "date", "phone", "choice", "reference"] = "text"
     required: bool = True
     past: bool = False
     choices: list[Annotated[str, Field(min_length=1, max_length=80)]] = Field(default=[], max_length=20)
@@ -109,6 +109,10 @@ class NewRole(BaseModel):
 class Questions(BaseModel):
     questions: list[Question] = Field(max_length=2000)
 
+class Content(BaseModel):
+    title: Short
+    text: str = Field(min_length=20, max_length=50000)
+
 class DeviceRole(BaseModel):
     role_id: str | None = Field(max_length=64)
 
@@ -144,7 +148,7 @@ def may_talk(db, who, role):
 
 # ---------- forms ----------
 
-def clean(field, value):
+def clean(field, value, known=lambda reference: True):
     """Return (stored value, problem)."""
     value = re.sub(r"\s+", " ", str(value if value is not None else "")).strip()
     if not value:
@@ -170,11 +174,19 @@ def clean(field, value):
     if kind == "number":
         value = value.replace(",", "")
         return (value, None) if re.fullmatch(r"-?\d{1,12}(\.\d{1,6})?", value) else ("", "Enter a number")
+    if kind == "reference":
+        # Accept "ad 4f3 ef2" as spoken or typed. Only say whether it exists, never whose it is.
+        code = re.sub(r"[^0-9A-Z]", "", value.upper())
+        code = "AD-" + (code[2:] if len(code) == 8 and code.startswith("AD") else code)
+        return (code, None) if re.fullmatch(r"AD-[0-9A-F]{6}", code) and known(code) else ("", "I can't find that number. Please check it, or ask at reception.")
     if kind == "choice":
         match = next((c for c in field["choices"] if c.lower() == value.lower().rstrip(".")), None)
         return (match, None) if match else ("", "Choose one of the options")
     longest = 1000 if kind == "longtext" else 200
     return (value, None) if len(value) <= longest else ("", f"Keep this under {longest} characters")
+
+def finder(db, who):
+    return lambda code: bool(db.execute("SELECT 1 FROM companion_entries WHERE tenant_id=? AND reference=? AND status<>'pending'", (who["tenant_id"], code)).fetchone())
 
 def alert_for(values):
     text = " ".join(str(v) for v in values)
@@ -291,10 +303,12 @@ def build(client, manager, running, limit):
     def check_field(task_id: str, body: FieldCheck, who=Depends(on_role)):
         with connection() as db:
             _, task = task_of(db, who, task_id, "form")
-        field = next((f for f in task["fields"] if f["key"] == body.key), None)
-        if not field:
-            raise HTTPException(404, "Question not found")
-        value, problem = clean(field, body.value)
+            field = next((f for f in task["fields"] if f["key"] == body.key), None)
+            if not field:
+                raise HTTPException(404, "Question not found")
+            if field["type"] == "reference":
+                limit(("reference", who["id"]), 10, 60)  # stops someone guessing numbers
+            value, problem = clean(field, body.value, finder(db, who))
         return {"value": value, "problem": problem, "alert": alert_for([body.value])}
 
     @api.post("/v1/forms/{task_id}/preview", status_code=201)
@@ -309,7 +323,7 @@ def build(client, manager, running, limit):
                 raise HTTPException(422, "This form changed. Please start again.")
             rows, problems = [], {}
             for field in task["fields"]:
-                value, problem = clean(field, body.values.get(field["key"]))
+                value, problem = clean(field, body.values.get(field["key"]), finder(db, who))
                 if problem:
                     problems[field["key"]] = problem
                 rows.append({"key": field["key"], "label": field["label"], "value": value})
@@ -494,6 +508,17 @@ def build(client, manager, running, limit):
             audit(db, who, "role_deleted", role_id)
         return Response(status_code=204)
 
+    @api.post("/v1/roles/{role_id}/content", status_code=201)
+    def add_content(role_id: str, body: Content, who=Depends(manager)):
+        kid = new_id()
+        with connection() as db:
+            role_of(db, who["tenant_id"], role_id)
+            if db.execute("SELECT COUNT(*) AS n FROM companion_knowledge WHERE tenant_id=? AND domain=?", (who["tenant_id"], PREFIX + role_id)).fetchone()["n"] >= 200:
+                raise HTTPException(409, "This role has 200 texts. Remove one first.")
+            db.execute("INSERT INTO companion_knowledge VALUES (?,?,?,?,?,?)", (kid, who["tenant_id"], PREFIX + role_id, body.title, body.text.replace("\r\n", "\n"), now()))
+            audit(db, who, "knowledge_added", kid)
+        return {"id": kid}
+
     @api.put("/v1/roles/{role_id}/questions")
     def set_questions(role_id: str, body: Questions, who=Depends(manager)):
         with connection() as db:
@@ -532,8 +557,18 @@ def build(client, manager, running, limit):
             role = role_of(db, who["tenant_id"], role_id)
             purge(db, role)
             rows = db.execute("SELECT id,task_id,title,body,status,reference,created_at FROM companion_entries WHERE role_id=? AND tenant_id=? AND status<>'pending' ORDER BY created_at DESC,id LIMIT 500", (role_id, who["tenant_id"])).fetchall()
+            links = {f["key"] for t in role["tasks"] if t["kind"] == "form" for f in t["fields"] if f["type"] == "reference"}
+            out = []
+            for r in rows:
+                entry = {**{k: r[k] for k in ("id", "task_id", "title", "status", "reference", "created_at")}, "values": json.loads(r["body"])["values"], "linked": None}
+                entry["urgent"] = r["status"] == "new" and alert_for(v["value"] for v in entry["values"]) is not None
+                code = next((v["value"] for v in entry["values"] if v["key"] in links and v["value"]), None)
+                source = code and db.execute("SELECT title,body FROM companion_entries WHERE tenant_id=? AND reference=?", (who["tenant_id"], code)).fetchone()
+                if source:
+                    entry["linked"] = {"title": source["title"], "reference": code, "values": json.loads(source["body"])["values"]}
+                out.append(entry)
             audit(db, who, "entries_read", role_id)
-        return {"entries": [{**{k: r[k] for k in ("id", "task_id", "title", "status", "reference", "created_at")}, "values": json.loads(r["body"])["values"]} for r in rows]}
+        return {"entries": sorted(out, key=lambda e: not e["urgent"])}
 
     @api.post("/v1/roles/{role_id}/entries/{entry_id}/done", status_code=204)
     def entry_done(role_id: str, entry_id: str, who=Depends(manager)):

@@ -18,7 +18,7 @@
      "title": "Register a new patient",
      "note": "About two minutes",
      "consent": "I agree that the hospital may use these details to register me and arrange my visit.",
-     "done_message": "Please take a seat. Our staff will call you.",
+     "done_message": "Please keep this number. You will need it at the doctor's cabin and the pharmacy.",
      "fields": [
       {
        "key": "full_name",
@@ -84,7 +84,7 @@
      "title": "Check in for an appointment",
      "note": "If you already booked",
      "consent": "I agree that the hospital may use these details to find my appointment.",
-     "done_message": "We have told the desk you are here. Please take a seat.",
+     "done_message": "Please take a seat. The desk can see your check-in.",
      "fields": [
       {
        "key": "full_name",
@@ -117,6 +117,222 @@
     {
      "title": "Sample visitor guide",
      "text": "Visiting hours are 11 am to 1 pm and 5 pm to 7 pm. Two visitors per patient are allowed at a time.\n\nThe pharmacy is on the ground floor beside the main entrance and is open day and night.\n\nThe laboratory is on the first floor. Sample collection is open from 7 am to 6 pm.\n\nFor an emergency, go to the emergency entrance on the ground floor or tell any staff member now."
+    }
+   ],
+   "questions": []
+  }
+ },
+ "pharmacy": {
+  "label": "Hospital pharmacy",
+  "summary": "Takes prescription requests, so patients wait less",
+  "role": {
+   "name": "Hospital pharmacy",
+   "greeting": "Welcome to the pharmacy. How can I help?",
+   "guidance": "You are a hospital pharmacy assistant. Help with collecting prescriptions, opening hours and payment. Never suggest, change or explain a dose, a substitute or whether medicines are safe together. The pharmacist must answer those questions.",
+   "accent": "forest",
+   "language": "en-IN",
+   "idle_seconds": 60,
+   "retention_days": 30,
+   "camera": false,
+   "tasks": [
+    {
+     "id": "collect",
+     "kind": "form",
+     "title": "Collect my medicines",
+     "note": "Have your prescription ready",
+     "consent": "I agree that the hospital may use these details for my visit today.",
+     "done_message": "Please take a seat. The pharmacist will call you and check your prescription.",
+     "fields": [
+      {
+       "key": "reference",
+       "label": "Your reference number from reception",
+       "type": "reference",
+       "required": true
+      },
+      {
+       "key": "full_name",
+       "label": "Patient's full name",
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "prescription",
+       "label": "Do you have a prescription?",
+       "type": "choice",
+       "required": true,
+       "choices": [
+        "Yes, on paper",
+        "Yes, the doctor sent it",
+        "No"
+       ]
+      },
+      {
+       "key": "allergies",
+       "label": "Any medicine allergies? Say none if there are none.",
+       "type": "text",
+       "required": true
+      }
+     ]
+    },
+    {
+     "id": "refill",
+     "kind": "form",
+     "title": "Ask for a refill",
+     "note": "For medicines you already take",
+     "consent": "I agree that the hospital may use these details for my visit today.",
+     "done_message": "The pharmacist will check whether this can be refilled and will call you.",
+     "fields": [
+      {
+       "key": "full_name",
+       "label": "Patient's full name",
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "phone",
+       "label": "Mobile number",
+       "type": "phone",
+       "required": true
+      },
+      {
+       "key": "medicine",
+       "label": "Which medicine?",
+       "type": "text",
+       "required": true
+      }
+     ]
+    },
+    {
+     "id": "ask",
+     "kind": "ask",
+     "title": "Ask a question",
+     "note": "Opening hours, payment and returns"
+    }
+   ],
+   "content": [
+    {
+     "title": "Sample pharmacy guide",
+     "text": "The pharmacy is open day and night.\n\nPayment can be made by cash, card or UPI at the counter.\n\nReturn rule: unopened medicines can be returned within seven days with the bill. Medicines kept in a fridge cannot be returned.\n\nFor questions about a dose or side effects, please speak to the pharmacist."
+    }
+   ],
+   "questions": []
+  }
+ },
+ "cabin": {
+  "label": "Doctor's cabin",
+  "summary": "Collects the patient's history before the doctor sees them",
+  "role": {
+   "name": "Doctor's cabin",
+   "greeting": "Let's get ready for your consultation.",
+   "guidance": "You help patients prepare for a consultation. Collect information only. Never diagnose, interpret symptoms or reports, or advise on treatment or medicines. The doctor will do that.",
+   "accent": "indigo",
+   "language": "en-IN",
+   "idle_seconds": 60,
+   "retention_days": 30,
+   "camera": false,
+   "tasks": [
+    {
+     "id": "history",
+     "kind": "form",
+     "title": "Before you see the doctor",
+     "note": "Helps the doctor know your history",
+     "consent": "I agree that the hospital may use these details for my visit today.",
+     "done_message": "Thank you. The doctor will read this before seeing you.",
+     "fields": [
+      {
+       "key": "reference",
+       "label": "Your reference number from reception",
+       "type": "reference",
+       "required": true
+      },
+      {
+       "key": "problem",
+       "label": "What is troubling you today?",
+       "type": "longtext",
+       "required": true
+      },
+      {
+       "key": "since",
+       "label": "When did it start?",
+       "type": "choice",
+       "required": true,
+       "choices": [
+        "Today",
+        "This week",
+        "This month",
+        "Longer than a month"
+       ]
+      },
+      {
+       "key": "medicines",
+       "label": "Which medicines do you take now?",
+       "type": "longtext",
+       "required": false
+      },
+      {
+       "key": "allergies",
+       "label": "Do you have any allergies? Say none if there are none.",
+       "type": "text",
+       "required": true
+      },
+      {
+       "key": "conditions",
+       "label": "Any long-term illness or past operation?",
+       "type": "longtext",
+       "required": false
+      }
+     ]
+    },
+    {
+     "id": "follow-up",
+     "kind": "form",
+     "title": "Ask for a follow-up",
+     "note": "After your consultation",
+     "consent": "I agree that the hospital may use these details for my visit today.",
+     "done_message": "The desk will confirm your next visit by phone.",
+     "fields": [
+      {
+       "key": "reference",
+       "label": "Your reference number from reception",
+       "type": "reference",
+       "required": true
+      },
+      {
+       "key": "phone",
+       "label": "Mobile number",
+       "type": "phone",
+       "required": true
+      },
+      {
+       "key": "day",
+       "label": "Which day suits you?",
+       "type": "date",
+       "required": true
+      },
+      {
+       "key": "time",
+       "label": "Which time?",
+       "type": "choice",
+       "required": true,
+       "choices": [
+        "Morning",
+        "Afternoon",
+        "Evening"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "ask",
+     "kind": "ask",
+     "title": "Ask a question",
+     "note": "What to bring and what happens next"
+    }
+   ],
+   "content": [
+    {
+     "title": "Sample consultation guide",
+     "text": "What to bring to the consultation: earlier prescriptions, test reports and a list of your medicines.\n\nAfter the consultation, collect your prescription from the desk. The pharmacy is on the ground floor beside the main entrance."
     }
    ],
    "questions": []

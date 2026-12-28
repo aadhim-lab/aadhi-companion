@@ -84,6 +84,22 @@ form{display:grid;gap:16px}
 .checks legend{font-weight:600;padding:0 0 6px}
 .check{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:500}.check input{width:20px;height:20px;min-height:0;accent-color:var(--accent)}
 .code{font:600 .9375rem/1.5 ui-monospace,monospace;background:var(--tint);border-radius:12px;padding:12px;user-select:all}
-.two{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.two{align-items:start;display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
 #toast{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top));z-index:2;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 16px;max-width:calc(100% - 32px);width:max-content}
 #toast:empty{display:none}
+
+/* device roles */
+h3{margin:0;font-size:1rem}
+.starts{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.starts button{display:grid;gap:4px;align-content:start;text-align:left;padding:16px;border-radius:16px}.starts span{font-weight:400;font-size:.875rem;color:var(--soft)}
+.stack.wide{gap:36px}.stack.wide form{gap:36px}.stack.wide section form{gap:16px}
+.areas.flat{padding:0;flex-wrap:wrap}
+.field{border-top:1px solid var(--line);padding-top:14px;display:grid;gap:8px}
+textarea.short{min-height:84px}
+input[type=radio],input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:var(--accent)}
+.dot{width:18px;height:18px;border-radius:50%;background:#4a3fd1}.dot.ocean{background:#0b6480}.dot.forest{background:#1f6b43}.dot.rose{background:#a5305e}.dot.slate{background:#3c4c66}
+.savebar{position:sticky;bottom:0;background:var(--bg);padding:12px 0;border-top:1px solid var(--line)}
+.warn{color:var(--bad);font-weight:600}
+summary{cursor:pointer;min-height:44px;align-content:center;font-weight:600}
+.ask .pairs{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+@media(max-width:480px){.tabs button{padding-inline:4px;font-size:.875rem}}

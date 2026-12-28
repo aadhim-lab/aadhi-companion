@@ -1,33 +1,12 @@
+import { h, icon, face, toast, setToast } from "/kit.js";
+import { rolesView } from "/roles.js";
+
 const app = document.getElementById("app");
+setToast(document.getElementById("toast"));
 const KEY = "aadhi.companion.token";
 const s = { token: localStorage.getItem(KEY), me: null, view: "talk", domain: null, session: null, log: [], reminders: [], voice: localStorage.getItem("aadhi.voice") !== "off" };
 
 // ---------- small helpers ----------
-function h(tag, props = {}, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (v === false || v == null) continue;
-    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k === "class") el.className = v;
-    else if (k === "value") el.value = v;
-    else el.setAttribute(k, v === true ? "" : v);
-  }
-  el.append(...kids.flat().filter((k) => k != null && k !== false));
-  return el;
-}
-const ICONS = { mic: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3", stop: "M7 7h10v10H7z", send: "M5 12h14M13 6l6 6-6 6" };
-function icon(name) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", ICONS[name]); svg.append(path); return svg;
-}
-const face = () => document.getElementById("face").content.firstElementChild.cloneNode(true);
-let toastTimer;
-function toast(text) {
-  const t = document.getElementById("toast"); t.textContent = text;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.textContent = ""; }, 5000);
-}
 async function api(method, path, body) {
   let r;
   try {
@@ -104,11 +83,11 @@ function setup() {
 // ---------- shell ----------
 function draw() {
   const manager = s.me.space.role !== "member";
-  const tabs = [["talk", "Talk"], ["you", "You"], ...(manager ? [["space", s.me.space.kind === "organisation" ? "Organisation" : "Customise"]] : [])];
+  const tabs = [["talk", "Talk"], ["you", "You"], ...(manager ? [["roles", "Devices"], ["space", s.me.space.kind === "organisation" ? "Organisation" : "Customise"]] : [])];
   const body = h("div", { class: s.view === "talk" ? "" : "page" });
   app.replaceChildren(h("div", { class: "shell" }, body,
     h("nav", { class: "tabs", "aria-label": "Main" }, tabs.map(([id, name]) => h("button", { "aria-current": s.view === id && "page", onclick: () => { hush(); s.view = id; draw(); } }, name)))));
-  ({ talk, you, space })[s.view](body);
+  ({ talk, you, space, roles: () => rolesView(body, { api, act, languages: s.me.languages, current: () => stillOn("roles") }) })[s.view](body);
 }
 const area = () => s.me.domains.find((d) => d.id === s.domain);
 
@@ -262,13 +241,13 @@ async function you(body) {
     section("Reminders", "Alerts appear while Aadhi is open on this phone or computer.", list(s.reminders, "None yet. Say \"remind me to call home at 7 pm\".", (r) => item(r.text, when(r.at, r.daily), h("button", { class: "plain danger", "aria-label": "Remove reminder: " + r.text, onclick: act(async () => { await api("DELETE", "/reminders/" + r.id); redo(); }) }, "Remove")))),
     section("What Aadhi remembers", "Only things you confirmed.", list(memories, "Nothing yet. Say \"remember that I like filter coffee\".", (m) => item(m.text, null, h("button", { class: "plain danger", "aria-label": "Forget: " + m.text, onclick: act(async () => { await api("DELETE", "/memories/" + m.id); redo(); }) }, "Forget")))),
     requests.length > 0 && section("Requests", null, list(requests, "", (r) => item(r.title, `${{ sent: "Sent", done: "Completed", demo: "Demo only" }[r.status]}, ${r.reference}. ${r.fields.details}`))),
-    section("Aadhi devices", "Connect the Aadhi speaker to this account.", list(devices, "No device connected.", (d) => item(d.model, `${d.online ? "Online" : "Offline"}, ${d.mode}. Camera ${d.camera_enabled ? "on" : "off"}.`,
+    section("Aadhi devices", "Connect an Aadhi device as your own companion. To give a device a job in your business, use Devices.", list(devices, "No device connected.", (d) => item(d.model, `${d.online ? "Online" : "Offline"}, ${d.mode}. Camera ${d.camera_enabled ? "on" : "off"}.`,
       h("button", { class: "plain", onclick: act(async () => { await api("PATCH", "/devices/" + d.id, { camera_enabled: !d.camera_enabled, mic_enabled: !!d.mic_enabled }); redo(); }) }, d.camera_enabled ? "Turn camera off" : "Turn camera on"),
       h("button", { class: "plain danger", onclick: act(async () => { await api("DELETE", "/devices/" + d.id); redo(); }) }, "Disconnect"))),
-      h("div", { class: "row" }, ["personal", ...(s.me.space.role !== "member" && s.me.space.kind === "organisation" ? ["shared"] : [])].map((mode) => h("button", { onclick: act(async () => {
+      h("div", { class: "row" }, ["personal"].map((mode) => h("button", { onclick: act(async () => {
         const p = await api("POST", "/devices/pairings", { mode });
         pairing.replaceChildren(h("p", { class: "note" }, "Enter this code on the device within 15 minutes. It works once."), h("p", { class: "code" }, p.provisioning_token));
-      }) }, mode === "shared" ? "Connect a shared device" : "Connect a device"))), pairing),
+      }) }, "Connect a device"))), pairing),
     section("Spaces", "Join a school, clinic or workplace that offers its own companion.",
       s.me.spaces.length > 1 && h("label", {}, "Current space", h("select", { onchange: act(async () => { const id = body.querySelector("#spaces").value; await api("PUT", "/me/space", { tenant_id: id }); s.view = "talk"; await open(); }), id: "spaces" }, s.me.spaces.map((x) => h("option", { value: x.id, selected: x.id === s.me.space.id }, x.name)))),
       h("form", { onsubmit: act(async (f) => { await api("POST", "/me/join", { code: f.code.trim() }); s.view = "talk"; await open(); }) }, h("label", {}, "Invitation code", h("input", { name: "code", required: true, minlength: 20, autocomplete: "off" })), h("div", {}, h("button", {}, "Join")))),

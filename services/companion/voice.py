@@ -182,7 +182,7 @@ def build(app, find, running, limit, language_of, new_session, turn):
     async def live(socket: WebSocket):
         scheme, _, token = socket.headers.get("authorization", "").partition(" ")
 
-        def look():
+        def look(wanted=None):
             """Read the device again, so switching it off or taking the microphone away works at once."""
             with connection() as db:
                 who = find(db, token)
@@ -192,10 +192,10 @@ def build(app, find, running, limit, language_of, new_session, turn):
                     raise Refused("microphone", "The microphone is switched off for this device.")
                 if roles.device_role(db, who) and roles.open_attempt(db, who, "exam"):
                     raise Refused("exam", "Finish the exam first.")
-                return who, language_of(db, who)
+                return who, language_of(db, who, wanted=wanted)
 
-        def prepare(mode):
-            who, language = look()
+        def prepare(mode, wanted):
+            who, language = look(wanted)
             running(who)
             limit(("voice", who["id"]), 20, 60)
             spend(who["tenant_id"])
@@ -220,7 +220,7 @@ def build(app, find, running, limit, language_of, new_session, turn):
             if start.get("type") != "start" or start.get("mode", "talk") not in ("talk", "listen"):
                 raise Refused("message", "Start the conversation first.")
             mode = start.get("mode", "talk")
-            who, language, session = await run_in_threadpool(prepare, mode)
+            who, language, session = await run_in_threadpool(prepare, mode, start.get("language") if isinstance(start.get("language"), str) else None)
             earlier, _open[who["id"]] = _open.get(who["id"]), socket
             if earlier:
                 try:

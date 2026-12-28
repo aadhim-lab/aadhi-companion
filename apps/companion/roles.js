@@ -65,13 +65,13 @@ async function edit(body, kit, id, tab = "setup") {
   const { api, act } = kit; const data = await api("GET", "/roles/" + id);
   if (!kit.current()) return;
   const { id: _, version, ...role } = data.role; const saved = JSON.stringify(role); const back = () => rolesView(body, kit); const again = (t = tab) => edit(body, kit, id, t);
-  const tabs = [["setup", "Setup"], ["content", "Content"], ["devices", "Devices"], ["records", "Records"]]; const area = h("div", { class: "stack wide" });
+  const tabs = [["setup", "Setup"], ["content", "Content"], ["languages", "Languages"], ["devices", "Devices"], ["records", "Records"]]; const area = h("div", { class: "stack wide" });
   const dirty = () => JSON.stringify(role) !== saved;
   const go = (t) => { if (dirty()) return toast("Save your changes first."); return again(t); };
   body.replaceChildren(h("div", {}, h("div", { class: "stack tight" }, h("div", {}, h("button", { class: "plain", onclick: act(() => { if (dirty() && !area.dataset.warned) { area.dataset.warned = "1"; return toast("You have unsaved changes. Tap again to leave without saving."); } return back(); }) }, "All roles")), h("h1", {}, role.name)),
     h("div", { class: "areas flat", role: "group", "aria-label": "Role" }, tabs.map(([t, name]) => h("button", { "aria-pressed": String(t === tab), onclick: act(() => go(t)) }, name))), area));
   body.scrollTop = 0;
-  await { setup, content, devices, records }[tab]();
+  await { setup, content, languages, devices, records }[tab]();
 
   function setup() {
     const tasks = h("div", { class: "stack" });
@@ -97,7 +97,7 @@ async function edit(body, kit, id, tab = "setup") {
     }
     draw();
     area.append(h("form", { onsubmit: act(async () => { await api("PUT", "/roles/" + id, role); toast("Saved. Connected devices update within a minute."); await again(); }) },
-      section("Look and voice", null, h("div", { class: "two" }, field("Role name", bind(role, "name", { required: true, maxlength: 60 })), field("Language", pick(role, "language", LANGUAGES), "Write your own text in this language. Fixed buttons are in English for now.")),
+      section("Look and voice", null, h("div", { class: "two" }, field("Role name", bind(role, "name", { required: true, maxlength: 60 })), field("Language", pick(role, "language", LANGUAGES), "Write your text in this language. Let people choose others under Languages.")),
         field("Greeting", bind(role, "greeting", { required: true, maxlength: 160 })),
         h("fieldset", { class: "checks" }, h("legend", {}, "Colour"), Object.entries(ACCENTS).map(([v, name]) => h("label", { class: "check" }, h("input", { type: "radio", name: "accent", value: v, checked: v === role.accent, onchange: () => { role.accent = v; } }), h("span", { class: "dot " + v }), name)))),
       section("What it does", "These become the buttons on the device, in this order.", tasks, h("div", { class: "row" }, Object.keys(KINDS).map((k) => h("button", { type: "button", onclick: () => { if (role.tasks.length >= 8) return toast("A device can have up to 8 tasks."); role.tasks.push({ id: uid("t"), ...fresh[k]() }); draw(); } }, "Add: " + KINDS[k].toLowerCase())))),
@@ -105,6 +105,21 @@ async function edit(body, kit, id, tab = "setup") {
         h("div", { class: "two" }, field("Clear the screen after (seconds without touch)", num(role, "idle_seconds", 20, 900)), field("Delete records after (days)", num(role, "retention_days", 1, 3650)))),
       h("div", { class: "savebar" }, h("button", { class: "main" }, "Save role"))),
       section("Remove", null, h("div", {}, sure("Delete this role", async () => { await api("DELETE", "/roles/" + id); toast("Deleted"); await back(); }, act))));
+  }
+
+  function languages() {
+    const list = h("div", { class: "stack" });
+    const draw = () => list.replaceChildren(...role.languages.map((code) => {
+      const own = role.translations[code] ||= {}; const missing = data.texts.filter((x) => !own[x]?.trim()).length;
+      return h("details", { class: "ask" }, h("summary", {}, `${LANGUAGES[code]}: ${missing ? `${missing} of ${data.texts.length} still in the main language, so people can't choose it yet` : "ready"}`),
+        h("div", { class: "stack" }, data.texts.map((x) => field(x, h("textarea", { class: "short", lang: code, maxlength: 1000, value: own[x] || "", oninput: (e) => { own[x] = e.target.value; } })))));
+    }));
+    draw();
+    area.append(h("form", { onsubmit: act(async () => { await api("PUT", "/roles/" + id, role); toast("Saved. Connected devices update within a minute."); await again(); }) },
+      section("Languages people can choose", `The main language is ${LANGUAGES[role.language]}. Buttons for the others appear on the first screen of the device. Records keep the main language for questions and choices.`,
+        h("fieldset", { class: "checks" }, h("legend", {}, "Also offer"), Object.entries(LANGUAGES).filter(([code]) => code !== role.language).map(([code, name]) => h("label", { class: "check" }, h("input", { type: "checkbox", checked: role.languages.includes(code), onchange: (e) => { role.languages = e.target.checked ? [...role.languages, code] : role.languages.filter((x) => x !== code); draw(); } }), name)))),
+      section("Translations", "Ask someone who speaks the language to check these, above all the permission text. If you change a text under Setup, it needs translating again here. Add answers in each language under Content.", list),
+      h("div", { class: "savebar" }, h("button", { class: "main" }, "Save languages"))));
   }
 
   function content() {

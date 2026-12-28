@@ -60,7 +60,7 @@ class RoleTests(Base):
         ref = self.call("POST", path, desk, approval_token=draft["approval_token"])["reference"]
         spoken = ref.lower().replace("-", " ")
         checked = self.call("POST", "/v1/forms/history/check", key, key="reference", value=spoken)
-        self.assertEqual(checked, {"value": ref, "problem": None, "alert": None})  # nothing about the patient
+        self.assertEqual(checked, {"value": ref, "problem": None, "alert": None, "alert_language": None})  # nothing about the patient
         self.assertTrue(self.call("POST", "/v1/forms/history/check", key, key="reference", value="AD-000000")["problem"])
         _, theirs = self.at_work(other, self.role(other, "cabin"))
         self.assertTrue(self.call("POST", "/v1/forms/history/check", theirs, key="reference", value=ref)["problem"])

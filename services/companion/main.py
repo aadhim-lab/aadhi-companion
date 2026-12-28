@@ -22,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, Field, field_validator
 from services.core import assistant, identity, storage
 from . import brain, roles, speech, staff, updates, voice
+from . import language as tongue
 from .store import audit, connection, initialize, load, new_id, now
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -358,9 +359,28 @@ def heartbeat(device_id: str, body: Heartbeat, who=Depends(client)):
                           battery=excluded.battery,charging=excluded.charging,reported_at=excluded.reported_at""", (who["id"], body.version_code, body.battery_percent, None if body.charging is None else int(body.charging), now()))
         return {"config_changed": body.config_version != config_version(db, who)}
 
-def language_of(db, who, role=None):
+def language_of(db, who, role=None, wanted=None):
+    """The language of this device, or the one the person in front of it chose, if it is offered."""
     role = role or roles.device_role(db, who)
-    return role["language"] if role else profile_of(db, who)["language"]
+    return wanted if wanted and wanted in languages_of(role) else role["language"] if role else profile_of(db, who)["language"]
+
+def languages_of(role):
+    return roles.offered(role) if role else tongue.NAMES
+
+class DeviceLanguage(BaseModel):
+    language: Language
+
+@app.put("/v1/devices/{device_id}/language", status_code=204)
+def set_language(device_id: str, body: DeviceLanguage, who=Depends(client)):
+    """Chosen on someone's own device, so it follows them to their phone. A shared device must not change it."""
+    own_device(who, device_id)
+    if who["role_id"] or who["mode"] != "personal":
+        raise HTTPException(409, "The language of this device is set in the Aadhi app")
+    with connection() as db:
+        value = {**profile_of(db, who), "language": body.language}
+        db.execute("INSERT INTO companion_profiles VALUES (?,?,?) ON CONFLICT(tenant_id,user_id) DO UPDATE SET body=excluded.body", (who["tenant_id"], who["user_id"], json.dumps(value)))
+        db.execute("UPDATE companion_devices SET config_version=config_version+1 WHERE tenant_id=? AND user_id=?", (who["tenant_id"], who["user_id"]))
+    return Response(status_code=204)
 
 @app.get("/v1/devices/{device_id}/config")
 def device_config(device_id: str, who=Depends(client)):
@@ -368,7 +388,7 @@ def device_config(device_id: str, who=Depends(client)):
     with connection() as db:
         settings, _ = settings_of(db, who["tenant_id"])
         role = roles.device_role(db, who)
-        return {"config_version": config_version(db, who), "companion_name": settings["companion_name"], "language": language_of(db, who, role), "voice": speech.enabled(),
+        return {"config_version": config_version(db, who), "companion_name": settings["companion_name"], "language": language_of(db, who, role), "languages": languages_of(role), "voice": speech.enabled(),
                 "role": roles.for_device(role), "mode": who["mode"], "camera_enabled": bool(who["camera_enabled"]) and (not role or role["camera"]), "mic_enabled": bool(who["mic_enabled"]), "domains": [] if role else domain_cards(db, who["tenant_id"], settings)}
 
 @app.get("/v1/devices")
@@ -510,7 +530,7 @@ def turn(session_id: str, body: Turn, who=Depends(client)):
                            (aid, who["tenant_id"], who["user_id"], who["id"], session["domain"], proposal["action"], proposal["title"], json.dumps(proposal["fields"]), "", 0, now()))
                 proposal = {"type": "action", "id": aid, "title": proposal["title"], "fields": proposal["fields"]}
             # Reminder and memory questions come from fixed English wording; say so honestly.
-            spoken = body.language if answer["mode"] == "model" else "en-IN"
+            spoken = tongue.answer_in(body.text, body.language) if answer["mode"] == "model" else tongue.written_in(answer["reply_text"], body.language)
             response = {"turn_id": tid, "language": spoken, "domain": session["domain"], **answer, "proposal": proposal}
             # Crisis, emergency and secret messages are answered but their words are not kept.
             kept = "" if answer["mode"] == "safety" else body.text

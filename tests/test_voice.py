@@ -118,6 +118,20 @@ class VoiceTests(Base):
         self.assertEqual(self.service.heard, SOUND * 2)
         self.assertEqual((self.service.asked["key"], self.service.asked["language_code"], self.service.asked["sample_rate"]), ("test-key", "en-IN", "16000"))
 
+    def test_the_person_can_choose_the_spoken_language(self):
+        key = self.desk()
+        self.service.script = {2: says("மருந்தகம் எங்கே உள்ளது?")}
+        with self.ring(key) as call:
+            call.send_json({"type": "start", "mode": "talk", "language": "ta-IN"})
+            self.until(call, "ready")
+            call.send_bytes(SOUND); call.send_bytes(SOUND)
+            got, _ = self.until(call, "done")
+        self.assertEqual((self.service.asked["language_code"], got[2]["language"]), ("ta-IN", "ta-IN"))
+        with self.ring(key) as call:
+            call.send_json({"type": "start", "mode": "listen", "language": "bn-IN"})  # not offered by this desk
+            self.until(call, "ready")
+        self.assertEqual(self.service.asked["language_code"], "en-IN")
+
     def test_talking_over_the_reply_stops_it_and_the_next_question_is_answered(self):
         self.service.slow = True
         key = self.desk()

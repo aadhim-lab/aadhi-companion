@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from threading import BoundedSemaphore
 from services.core import ai_gateway, assistant
+from . import language as tongue
 
 DOMAINS = json.loads((Path(__file__).parent / "domains.json").read_text(encoding="utf-8"))
 BY_ID = {d["id"]: d for d in DOMAINS}
@@ -20,16 +21,14 @@ LANGUAGES = {"en-IN": "English", "hi-IN": "Hindi", "ta-IN": "Tamil", "te-IN": "T
 _slots = BoundedSemaphore(4)
 log = logging.getLogger(__name__)
 
-STOP = set("a about an and are as at be by can do does for from get give has have help how i in is it me my need of on or our please should tell that the there this to us use want was we what when where which who why will with would you your".split())
+STOP = set("a about an and are as at be by can do does for from get give has have help how i in is it me my need of on or our please should tell that the there this to us use want was we what when where which who why will with would you your".split()) | tongue.STOP
 
-CRISIS = re.compile(r"\b(kill myself|suicid\w*|end my life|want to die|hurt myself|self[- ]harm)\b", re.I)
-EMERGENCY = re.compile(r"\b(chest pain|can'?t breathe|cannot breathe|not breathing|unconscious|heavy bleeding|bleeding heavily|having a stroke|heart attack right now)\b", re.I)
 SECRET = re.compile(r"\b(?:pin|otp|cvv|password|passcode)\b\s*(?:is|:|=)\s*\S+", re.I)
 CARD = re.compile(r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)")
 
 def words(text):
     """Split on punctuation and spaces, keeping the vowel signs of Indian scripts."""
-    clean = "".join(c if unicodedata.category(c)[0] in "LMN" else " " for c in text.lower())
+    clean = "".join(c if unicodedata.category(c)[0] in "LMN" else " " for c in tongue.fold(text).lower())
     return [w[:-1] if w.isascii() and len(w) > 3 and w.endswith("s") else w for w in clean.split() if w not in STOP and len(w) > 1]
 
 def retrieve(text, sources, limit=3):
@@ -41,7 +40,7 @@ def retrieve(text, sources, limit=3):
         title = set(words(source["title"]))
         for chunk in re.split(r"\n\s*\n", source["text"]):
             body = set(words(chunk)) | title
-            score = len(query & body) / len(query)
+            score = sum(any(tongue.alike(q, b) for b in body) for q in query) / len(query)
             if score >= 0.34:
                 found.append((score, source["title"], chunk.strip()[:1500]))
     found.sort(key=lambda f: -f[0])
@@ -105,12 +104,9 @@ def _reply(text, mode, sources=(), proposal=None):
 
 def respond(who, text, domain, language, sources, memories, history, profile, now, companion_name):
     personal = who["mode"] == "personal"
-    if CRISIS.search(text):
-        return _reply("I'm really glad you told me. You deserve support from a person right now. In India you can call Tele-MANAS on 14416, free, at any hour. If you may be in immediate danger, call 112, or go to someone near you and stay with them. Is there someone who can be with you?", "safety")
-    if EMERGENCY.search(text):
-        return _reply("This could be an emergency. Call 112 now, or ask someone near you to call. I can't assess this or replace emergency care.", "safety")
-    if SECRET.search(text) or CARD.search(text):
-        return _reply("Please don't share a PIN, OTP, password or card number with me. I haven't used it or saved that message. If you have given it to anyone else, contact your bank or change it.", "safety")
+    danger = tongue.danger(text) or ("secret" if SECRET.search(text) or CARD.search(text) else None)
+    if danger:
+        return _reply(tongue.fixed(danger, text, language)[0], "safety")
     last = history[-1] if history else {"user_text": "", "reply": ""}
     if personal:
         reminder = parse_reminder(text, now)
@@ -129,7 +125,7 @@ def respond(who, text, domain, language, sources, memories, history, profile, no
             return _reply("You asked me to remember: " + "; ".join(memories[:10]) + "." if memories else "I haven't saved anything about you. Say \"remember that\" followed by something, and I'll ask before I keep it.", "basic")
     chunks = retrieve(text, sources)
     if assistant.enabled():
-        answer = _ask_model(who, text, domain, language, chunks, memories if personal else [], history, profile, now, companion_name)
+        answer = _ask_model(who, text, domain, tongue.answer_in(text, language), chunks, memories if personal else [], history, profile, now, companion_name)
         if answer:
             return answer
     action = domain["action"]
@@ -144,7 +140,7 @@ def respond(who, text, domain, language, sources, memories, history, profile, no
     if re.search(r"\b(what can you do|who are you|help)\b", text, re.I):
         extra = f" I can also prepare this for you: {action['title'].lower()}." if action else ""
         return _reply(f"I'm {companion_name}. I can answer from approved {domain['name'].lower()} content, set reminders, and remember things you choose.{extra}", "basic")
-    return _reply("I couldn't find that in the approved content, and open conversation isn't available right now. Try asking another way, or ask a person who can help.", "basic")
+    return _reply(tongue.fixed("not found", text, language)[0], "basic")
 
 def _action(domain, fields):
     allowed = domain["action"]["fields"]

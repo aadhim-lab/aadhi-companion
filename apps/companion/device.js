@@ -1,22 +1,29 @@
 // The screen of an Aadhi device that has a role. Inside the Aadhi app, window.AadhiDevice
 // supplies the token and speech. In a plain browser it asks for a setup code instead.
 import { h, icon, face, toast, setToast, testBanner } from "/kit.js";
+import { word } from "/i18n.js";
 
 const app = document.getElementById("app");
 setToast(document.getElementById("toast"));
 const bridge = window.AadhiDevice;
 const VERSION = "role-page-1";
-let token = null, config = null, role = null, stage = "home", stopExam = null;
+let token = null, config = null, role = null, stage = "home", stopExam = null, lang = "en-IN";
+
+const w = (text) => word(text, lang); // Aadhi's own words
+const t = (text) => role?.translations?.[lang]?.[text] ?? text; // the business's words
+const sayOwn = (text) => say(w(text), w(text) === text ? "en-IN" : lang);
+const sayText = (text) => say(t(text), t(text) === text ? config.language : lang);
+function choose(code) { lang = code; document.documentElement.lang = code; }
 
 async function api(method, path, body) {
   let r;
   try {
     r = await fetch("/v1" + path, { method, headers: { ...(body && { "Content-Type": "application/json" }), ...(token && { Authorization: "Bearer " + token }) }, body: body && JSON.stringify(body) });
-  } catch { throw Object.assign(new Error("No connection. Please wait a moment and try again."), { offline: true }); }
+  } catch { throw Object.assign(new Error(w("No connection. Please wait a moment and try again.")), { offline: true }); }
   const data = r.status === 204 ? null : await r.json().catch(() => ({}));
   if (r.ok) return data;
   if (r.status === 401 && token) { token = null; if (!bridge) sessionStorage.removeItem("aadhi.device"); connect("This device was disconnected."); }
-  throw Object.assign(new Error(typeof data.detail === "string" ? data.detail : "Please check that and try again."), { status: r.status, offline: r.status >= 500 });
+  throw Object.assign(new Error(w(typeof data.detail === "string" ? data.detail : "Please check that and try again.")), { status: r.status, offline: r.status >= 500 });
 }
 const act = (fn) => async (e) => {
   e?.preventDefault?.();
@@ -36,7 +43,7 @@ function hush() {
   hearing?.cancel(); mood();
 }
 let talkTimer;
-function say(text, language = config.language) {
+function say(text, language = lang) {
   if (quiet) return;
   if (bridge?.speak) {
     bridge.speak(text, language); mood("speaking");
@@ -51,23 +58,23 @@ function say(text, language = config.language) {
 }
 function listen() {
   hush();
-  if (bridge?.micOff?.()) { toast("The microphone is switched off."); return Promise.resolve(""); }
+  if (bridge?.micOff?.()) { toast(w("The microphone is switched off.")); return Promise.resolve(""); }
   return new Promise((resolve) => {
     let over = false;
     const end = (text) => { if (over) return; over = true; hearing = null; mood(); resolve((text || "").trim()); };
     if (bridge?.listen) {
-      window.aadhiHeard = end; hearing = { cancel: () => { bridge.stopListening?.(); end(""); } }; mood("listening", "Listening"); bridge.listen(config.language); return;
+      window.aadhiHeard = end; hearing = { cancel: () => { bridge.stopListening?.(); end(""); } }; mood("listening", w("Listening")); bridge.listen(lang); return;
     }
     const R = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!R) { toast("This browser can't listen. Please type."); return end(""); }
-    const r = new R(); let heard = ""; r.lang = config.language;
-    r.onstart = () => mood("listening", "Listening"); r.onresult = (e) => { heard = e.results[0][0].transcript; };
-    r.onend = () => end(heard); r.onerror = () => { toast("I didn't catch that. Please try again."); };
+    if (!R) { toast(w("This browser can't listen. Please type.")); return end(""); }
+    const r = new R(); let heard = ""; r.lang = lang;
+    r.onstart = () => mood("listening", w("Listening")); r.onresult = (e) => { heard = e.results[0][0].transcript; };
+    r.onend = () => end(heard); r.onerror = () => { toast(w("I didn't catch that. Please try again.")); };
     hearing = { cancel: () => { r.abort(); end(""); } }; r.start();
   });
 }
 function micButton(use) {
-  const b = h("button", { type: "button", class: "mic", "aria-label": "Speak", onclick: async () => {
+  const b = h("button", { type: "button", class: "mic", "aria-label": w("Speak"), onclick: async () => {
     if (hearing) { hearing.cancel(); return; }
     b.classList.add("live"); const text = await listen(); b.classList.remove("live"); if (text) use(text);
   } }, icon("mic"));
@@ -76,20 +83,21 @@ function micButton(use) {
 
 // ---------- frame and idle ----------
 function screen(title, ...work) {
-  const voice = h("button", { onclick: () => { quiet = !quiet; hush(); voice.textContent = quiet ? "Voice off" : "Voice on"; } }, quiet ? "Voice off" : "Voice on");
+  const voice = h("button", { onclick: () => { quiet = !quiet; hush(); voice.textContent = w(quiet ? "Voice off" : "Voice on"); } }, w(quiet ? "Voice off" : "Voice on"));
   app.replaceChildren(h("div", { class: "desk" },
     h("aside", { class: "side" }, h("div", { class: "who" }, face(), h("h1", {}, title), h("p", { class: "state", "aria-live": "polite" })),
-      h("div", { class: "row" }, voice, stage !== "home" && h("button", { onclick: home }, "Start over"), stage === "home" && bridge?.leave && h("button", { onclick: () => bridge.leave() }, "Staff"))),
+      h("div", { class: "row" }, voice, stage !== "home" && h("button", { onclick: home }, w("Start over")), stage === "home" && bridge?.leave && h("button", { onclick: () => bridge.leave() }, w("Staff")))),
     h("main", { class: "work" }, work)));
 }
 let lastTouch = Date.now(), warning = null;
 for (const type of ["pointerdown", "keydown", "input"]) addEventListener(type, () => { lastTouch = Date.now(); }, true);
 setInterval(() => {
+  if (role && stage === "home" && lang !== config.language && Date.now() - lastTouch > role.idle_seconds * 1000) return home(); // the next person starts in the usual language
   if (!role || stage === "home" || stage === "exam" || hearing) { if (stage === "exam" || hearing) lastTouch = Date.now(); warning?.remove(); warning = null; return; }
   const idle = (Date.now() - lastTouch) / 1000;
   if (idle > role.idle_seconds) { warning?.remove(); warning = null; home(); }
   else if (idle > role.idle_seconds - 15 && !warning) {
-    warning = h("div", { class: "still", role: "alertdialog", "aria-label": "Are you still there?" }, h("div", {}, h("h2", {}, "Are you still there?"), h("p", { class: "soft" }, "I'll clear this screen in a moment to protect your details."), h("button", { class: "main", onclick: () => { warning.remove(); warning = null; } }, "I'm here")));
+    warning = h("div", { class: "still", role: "alertdialog", "aria-label": w("Are you still there?") }, h("div", {}, h("h2", {}, w("Are you still there?")), h("p", { class: "soft" }, w("I'll clear this screen in a moment to protect your details.")), h("button", { class: "main", onclick: () => { warning.remove(); warning = null; } }, w("I'm here"))));
     document.body.append(warning); warning.querySelector("button").focus();
   } else if (idle < 1 && warning) { warning.remove(); warning = null; }
 }, 1000);
@@ -97,7 +105,7 @@ setInterval(async () => {
   if (!token || !config) return;
   try {
     const r = await api("POST", "/devices/me/heartbeat", { app_version: VERSION, config_version: config.config_version });
-    if (r.config_changed && stage === "home") { await load(); home(); }
+    if (r.config_changed && stage === "home" && lang === config.language) { await load(); home(); }
   } catch { /* tried again next time */ }
 }, 30000);
 
@@ -115,7 +123,7 @@ async function pair(code) {
 }
 async function load() {
   config = await api("GET", "/devices/me/config"); role = config.role;
-  document.documentElement.dataset.accent = role?.accent || "indigo"; document.documentElement.lang = config.language;
+  document.documentElement.dataset.accent = role?.accent || "indigo"; choose(config.language);
 }
 async function begin() {
   try {
@@ -128,9 +136,12 @@ async function begin() {
     app.replaceChildren(h("main", { class: "work" }, h("h1", {}, "Connecting to Aadhi"), h("p", { class: "soft" }, err.message))); setTimeout(begin, 5000);
   }
 }
-function home() {
+function home() { choose(config.language); menu(); }
+function menu() {
   hush(); stopExam?.(); stopExam = null; stage = "home";
-  screen(role.greeting, h("div", { class: "tasks" }, role.tasks.map((t) => h("button", { onclick: act(() => { lastTouch = Date.now(); return { form, ask, exam: enter, practice: enter }[t.kind](t); }) }, h("strong", {}, t.title), t.note && h("span", {}, t.note)))));
+  const names = Object.entries(role.languages || {});
+  screen(t(role.greeting), names.length > 1 && h("div", { class: "tongues", role: "group", "aria-label": "Language" }, names.map(([code, name]) => h("button", { lang: code, "aria-pressed": String(code === lang), onclick: () => { choose(code); menu(); sayText(role.greeting); } }, name))),
+    h("div", { class: "tasks" }, role.tasks.map((x) => h("button", { onclick: act(() => { lastTouch = Date.now(); return { form, ask, exam: enter, practice: enter }[x.kind](x); }) }, h("strong", {}, t(x.title)), x.note && h("span", {}, t(x.note))))));
 }
 
 // ---------- forms ----------
@@ -140,64 +151,64 @@ function form(task) {
   const ask = (i) => {
     const f = task.fields[i]; const problem = h("p", { class: "problem", role: "alert" });
     const next = async (value) => {
-      const r = await api("POST", `/forms/${task.id}/check`, { key: f.key, value });
-      if (r.alert) { alert = r.alert; say(alert, "en-IN"); }
-      if (r.problem) { problem.textContent = r.problem; if (!r.alert) say(r.problem, "en-IN"); return; }
+      const r = await api("POST", `/forms/${task.id}/check`, { key: f.key, value, language: lang });
+      if (r.alert) { alert = r.alert; say(alert, r.alert_language); }
+      if (r.problem) { problem.textContent = w(r.problem); if (!r.alert) sayOwn(r.problem); return; }
       values[f.key] = r.value; reviewing || i + 1 === task.fields.length ? check() : ask(i + 1);
     };
     let input;
-    if (f.type === "choice") input = h("div", { class: "choices" }, f.choices.map((c) => h("button", { type: "button", "aria-pressed": String(values[f.key] === c), onclick: act(() => next(c)) }, c)));
+    if (f.type === "choice") input = h("div", { class: "choices" }, f.choices.map((c) => h("button", { type: "button", "aria-pressed": String(values[f.key] === c), onclick: act(() => next(c)) }, t(c))));
     else {
       const box = f.type === "longtext" ? h("textarea", { maxlength: 1000 }) : h("input", { type: { date: "date", phone: "tel", number: "text" }[f.type] || "text", inputmode: { phone: "numeric", number: "decimal" }[f.type], maxlength: f.type === "date" ? null : 200, autocomplete: "off" });
-      box.value = values[f.key] || ""; box.setAttribute("aria-label", f.label);
-      input = h("form", { class: "chat", onsubmit: act(() => next(box.value)) }, h("div", { class: "answer" }, box, f.type !== "date" && micButton((t) => { box.value = t; })),
-        h("div", { class: "row" }, h("button", { class: "main" }, reviewing ? "Update" : "Next"), !f.required && h("button", { type: "button", onclick: act(() => next("")) }, "Skip")));
+      box.value = values[f.key] || ""; box.setAttribute("aria-label", t(f.label));
+      input = h("form", { class: "chat", onsubmit: act(() => next(box.value)) }, h("div", { class: "answer" }, box, f.type !== "date" && micButton((heard) => { box.value = heard; })),
+        h("div", { class: "row" }, h("button", { class: "main" }, w(reviewing ? "Update" : "Next")), !f.required && h("button", { type: "button", onclick: act(() => next("")) }, w("Skip"))));
       setTimeout(() => box.focus(), 0);
     }
-    screen(task.title, alertBox(), h("progress", { class: "steps", max: task.fields.length, value: i + 1, "aria-label": `Question ${i + 1} of ${task.fields.length}` }), h("h1", {}, f.label), problem, input,
-      (i > 0 || reviewing) && h("div", {}, h("button", { class: "plain", onclick: () => reviewing ? check() : ask(i - 1) }, "Back")));
-    say(f.label);
+    screen(t(task.title), alertBox(), h("progress", { class: "steps", max: task.fields.length, value: i + 1, "aria-label": `${i + 1} / ${task.fields.length}` }), h("h1", {}, t(f.label)), problem, input,
+      (i > 0 || reviewing) && h("div", {}, h("button", { class: "plain", onclick: () => reviewing ? check() : ask(i - 1) }, w("Back"))));
+    sayText(f.label);
   };
   // Answers are shown, never read aloud, because others may be nearby.
   const check = () => {
     reviewing = true; hush();
-    screen("Is this right?", alertBox(), h("dl", { class: "review" }, task.fields.map((f) => h("div", {}, h("dt", {}, f.label), h("dd", {}, f.type === "date" && values[f.key] ? new Date(values[f.key] + "T00:00").toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" }) : values[f.key] || "Not given")))),
-      h("div", { class: "row" }, h("button", { class: "main", onclick: act(send) }, "Yes, submit"), h("button", { onclick: change }, "Change something")));
-    say("Please check your details on the screen.", "en-IN");
+    screen(w("Is this right?"), alertBox(), h("dl", { class: "review" }, task.fields.map((f) => h("div", {}, h("dt", {}, t(f.label)), h("dd", {}, f.type === "date" && values[f.key] ? new Date(values[f.key] + "T00:00").toLocaleDateString(lang, { day: "numeric", month: "long", year: "numeric" }) : f.type === "choice" && values[f.key] ? t(values[f.key]) : values[f.key] || w("Not given"))))),
+      h("div", { class: "row" }, h("button", { class: "main", onclick: act(send) }, w("Yes, submit")), h("button", { onclick: change }, w("Change something"))));
+    sayOwn("Please check your details on the screen.");
   };
-  const change = () => screen("What should we change?", h("div", { class: "choices" }, task.fields.map((f, i) => h("button", { onclick: () => ask(i) }, f.label))), h("div", {}, h("button", { class: "plain", onclick: check }, "Back")));
+  const change = () => screen(w("What should we change?"), h("div", { class: "choices" }, task.fields.map((f, i) => h("button", { onclick: () => ask(i) }, t(f.label)))), h("div", {}, h("button", { class: "plain", onclick: check }, w("Back"))));
   let draft = null, draftOf = "";
   const send = async () => {
     const now = JSON.stringify(values);
-    if (draftOf !== now) { draft = await api("POST", `/forms/${task.id}/preview`, { values, consent: true }); draftOf = now; }
+    if (draftOf !== now) { draft = await api("POST", `/forms/${task.id}/preview`, { values, consent: true, language: lang }); draftOf = now; }
     let done;
     try { done = await api("POST", `/entries/${draft.entry_id}/confirm`, { approval_token: draft.approval_token }); }
     catch (err) { if (err.status === 409) draftOf = ""; throw err; }
     stage = "done";
-    screen("Thank you", alertBox(), h("p", {}, "Your reference number"), h("p", { class: "code" }, done.reference), done.message && h("p", {}, done.message), h("div", {}, h("button", { class: "main", onclick: home }, "Finish")));
-    say("Thank you. " + done.message, done.message ? config.language : "en-IN");
+    screen(w("Thank you"), alertBox(), h("p", {}, w("Your reference number")), h("p", { class: "code" }, done.reference), done.message && h("p", {}, done.message), h("div", {}, h("button", { class: "main", onclick: home }, w("Finish"))));
+    done.message ? say(done.message) : sayOwn("Thank you");
   };
   if (!task.consent) return ask(0);
-  screen(task.title, h("h1", {}, "Before we start"), h("p", {}, task.consent), h("div", { class: "row" }, h("button", { class: "main", onclick: () => ask(0) }, "I agree"), h("button", { onclick: home }, "No, go back")));
-  say(task.consent);
+  screen(t(task.title), h("h1", {}, w("Before we start")), h("p", {}, t(task.consent)), h("div", { class: "row" }, h("button", { class: "main", onclick: () => ask(0) }, w("I agree")), h("button", { onclick: menu }, w("No, go back"))));
+  sayText(task.consent);
 }
 
 // ---------- questions ----------
 function ask(task) {
   stage = "ask"; let session = null, busy = false;
-  const log = h("div", { class: "chat", "aria-live": "polite" }); const box = h("input", { "aria-label": "Your question", maxlength: 2000, autocomplete: "off", placeholder: "Type or tap the microphone" });
+  const log = h("div", { class: "chat", "aria-live": "polite" }); const box = h("input", { "aria-label": w("Your question"), maxlength: 2000, autocomplete: "off", placeholder: w("Type or tap the microphone") });
   const send = async (text) => {
-    if (busy || !text.trim()) return; busy = true; box.value = ""; hush(); mood("thinking", "Thinking");
+    if (busy || !text.trim()) return; busy = true; box.value = ""; hush(); mood("thinking", w("Thinking"));
     log.append(h("p", { class: "mine" }, text)); log.scrollTop = log.scrollHeight; const key = crypto.randomUUID?.() || String(Math.random()).slice(2) + Date.now();
     try {
-      session ||= (await api("POST", "/sessions", { language: config.language })).session_id;
-      const r = await api("POST", `/sessions/${session}/turns`, { text, input: "touch", language: config.language, idempotency_key: key });
-      log.append(h("div", { class: "hers" }, r.reply_text, r.sources.length > 0 && h("small", {}, "From: " + r.sources.map((x) => x.title).join(", ")))); mood(); if (stage === "ask") say(r.reply_text, r.language);
+      session ||= (await api("POST", "/sessions", { language: lang })).session_id;
+      const r = await api("POST", `/sessions/${session}/turns`, { text, input: "touch", language: lang, idempotency_key: key });
+      log.append(h("div", { class: "hers" }, r.reply_text, r.sources.length > 0 && h("small", {}, w("From") + ": " + r.sources.map((x) => x.title).join(", ")))); mood(); if (stage === "ask") say(r.reply_text, r.language);
     } catch (err) { mood(); log.append(h("div", { class: "hers" }, err.message)); if (stage === "ask") box.value = text; }
     busy = false; log.scrollTop = log.scrollHeight; lastTouch = Date.now();
   };
-  screen(task.title, log, h("form", { class: "answer", onsubmit: (e) => { e.preventDefault(); send(box.value); } }, box, micButton(send), h("button", { class: "main" }, "Ask")));
-  document.querySelector(".work").classList.add("talking"); log.before(h("p", { class: "soft" }, task.note || "Ask me anything about this place."));
+  screen(t(task.title), log, h("form", { class: "answer", onsubmit: (e) => { e.preventDefault(); send(box.value); } }, box, micButton(send), h("button", { class: "main" }, w("Ask"))));
+  document.querySelector(".work").classList.add("talking"); log.before(h("p", { class: "soft" }, task.note ? t(task.note) : w("Ask me anything about this place.")));
 }
 
 // ---------- exams and practice ----------

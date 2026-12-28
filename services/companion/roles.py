@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, model_validator
 from services.core import identity
 from . import brain, staff
+from . import language as tongue
 from .store import audit, connection, new_id, now
 
 PREFIX = "role:"
@@ -79,6 +80,8 @@ class Role(BaseModel):
     guidance: str = Field(default="", max_length=2000)
     accent: Literal["indigo", "ocean", "forest", "rose", "slate"] = "indigo"
     language: Literal[tuple(brain.LANGUAGES)] = "en-IN"
+    languages: list[Literal[tuple(brain.LANGUAGES)]] = Field(default=[], max_length=10)  # others people may choose
+    translations: dict[Literal[tuple(brain.LANGUAGES)], dict[str, Annotated[str, Field(max_length=1000)]]] = {}
     idle_seconds: int = Field(default=60, ge=20, le=900)
     retention_days: int = Field(default=30, ge=1, le=3650)
     camera: bool = False
@@ -89,6 +92,36 @@ class Role(BaseModel):
         if len({t.id for t in self.tasks}) != len(self.tasks):
             raise ValueError("Two tasks share the same id")
         return self
+
+    @model_validator(mode="after")
+    def current_translations(self):
+        """Keep translations only for text that is still there, and fill in the ones Aadhi already has."""
+        self.languages = [c for c in dict.fromkeys(self.languages) if c != self.language]
+        needed, kept = texts(self.model_dump()), {}
+        for code in self.languages:
+            given, ready = self.translations.get(code, {}), tongue.READY.get(code, {}) if self.language == "en-IN" else {}
+            found = {t: given.get(t, "").strip() or ready.get(t, "") for t in needed}
+            kept[code] = {t: v for t, v in found.items() if v}
+        self.translations = kept
+        return self
+
+def texts(role):
+    """Everything of a role that people see on the device, each text once."""
+    out = [role["greeting"]]
+    for t in role["tasks"]:
+        out += [t["title"], t["note"], t.get("consent"), t.get("done_message"), *t.get("subjects", [])]
+        for f in t.get("fields", []):
+            out += [f["label"], *(f["choices"] if f["type"] == "choice" else [])]
+    return [t for t in dict.fromkeys(out) if t]
+
+def offered(role):
+    """The languages people can choose. One with missing text is not offered, so nobody meets a half-translated form."""
+    needed = texts(role)
+    codes = [role["language"], *(c for c in role["languages"] if all(t in role["translations"].get(c, {}) for t in needed))]
+    return {c: tongue.NAMES[c] for c in codes}
+
+def said(role, text, code):
+    return role["translations"].get(code, {}).get(text, text) if code in offered(role) else text
 
 class Question(BaseModel):
     subject: Annotated[str, Field(min_length=1, max_length=60)]
@@ -119,7 +152,7 @@ class DeviceRole(BaseModel):
 # ---------- used by the conversation and device routes ----------
 
 def _load(row):
-    return {**json.loads(row["body"]), "id": row["id"], "version": row["version"]}
+    return {"languages": [], "translations": {}, **json.loads(row["body"]), "id": row["id"], "version": row["version"]}
 
 def role_of(db, tenant, role_id):
     row = db.execute("SELECT * FROM companion_roles WHERE id=? AND tenant_id=?", (role_id, tenant)).fetchone()
@@ -135,7 +168,9 @@ def for_device(role):
         return None
     keep = ("id", "name", "greeting", "accent", "idle_seconds", "tasks")
     talk = any(t["kind"] == "ask" for t in role["tasks"])
-    return {**{k: role[k] for k in keep}, "allow": {"conversation": talk, "memory": False, "reminders": False, "camera": role["camera"]}}
+    names = offered(role)
+    return {**{k: role[k] for k in keep}, "language": role["language"], "languages": names,
+            "translations": {c: role["translations"][c] for c in names if c != role["language"]}, "allow": {"conversation": talk, "memory": False, "reminders": False, "camera": role["camera"]}}
 
 def as_domain(role):
     return {"id": PREFIX + role["id"], "name": role["name"], "guidance": role["guidance"] + " Stay within this role and decline unrelated requests.", "action": None}
@@ -154,6 +189,8 @@ def clean(field, value, known=lambda reference: True):
     if not value:
         return "", "Please fill this in" if field["required"] else None
     kind = field["type"]
+    if kind in ("phone", "date", "number", "reference"):
+        value = tongue.plain_digits(value)
     if kind == "phone":
         digits = re.sub(r"\D", "", value)
         digits = digits[2:] if len(digits) == 12 and digits.startswith("91") else digits[1:] if len(digits) == 11 and digits[0] == "0" else digits
@@ -188,21 +225,23 @@ def clean(field, value, known=lambda reference: True):
 def finder(db, who):
     return lambda code: bool(db.execute("SELECT 1 FROM companion_entries WHERE tenant_id=? AND reference=? AND status<>'pending'", (who["tenant_id"], code)).fetchone())
 
-def alert_for(values):
-    text = " ".join(str(v) for v in values)
-    if brain.CRISIS.search(text):
-        return "You deserve support right now. Please tell a staff member. You can also call Tele-MANAS on 14416 at any hour, or 112 in an emergency."
-    if brain.EMERGENCY.search(text):
-        return "This may be an emergency. Please tell a staff member now, or call 112. Don't wait to finish this form."
-    return None
+def alert_for(values, code="en-IN"):
+    """Return (warning, its language), or (None, None)."""
+    for text in map(str, values):
+        kind = tongue.danger(text)
+        if kind:
+            return tongue.fixed("form " + kind, text, code)
+    return None, None
 
 class FieldCheck(BaseModel):
     key: str = Field(max_length=40)
     value: str = Field(max_length=2000)
+    language: str | None = Field(default=None, max_length=10)
 
 class FormPreview(BaseModel):
     values: dict[str, str | None] = Field(max_length=30)
     consent: bool = False
+    language: str | None = Field(default=None, max_length=10)  # the one the permission text was shown in
 
 class Approval(BaseModel):
     approval_token: str = Field(min_length=20, max_length=80)
@@ -309,7 +348,7 @@ def build(client, manager, running, limit):
     @api.post("/v1/forms/{task_id}/check")
     def check_field(task_id: str, body: FieldCheck, who=Depends(on_role)):
         with connection() as db:
-            _, task = task_of(db, who, task_id, "form")
+            role, task = task_of(db, who, task_id, "form")
             field = next((f for f in task["fields"] if f["key"] == body.key), None)
             if not field:
                 raise HTTPException(404, "Question not found")
@@ -317,7 +356,8 @@ def build(client, manager, running, limit):
                 limit(("reference", who["id"]), 10, 60)  # stops someone guessing numbers
             value, problem = clean(field, body.value, finder(db, who))
             staff.raise_alert(db, who, body.value)  # now, because they may never finish the form
-        return {"value": value, "problem": problem, "alert": alert_for([body.value])}
+        alert, spoken = alert_for([body.value], body.language or role["language"])
+        return {"value": value, "problem": problem, "alert": alert, "alert_language": spoken}
 
     @api.post("/v1/forms/{task_id}/preview", status_code=201)
     def preview(task_id: str, body: FormPreview, who=Depends(on_role)):
@@ -340,10 +380,12 @@ def build(client, manager, running, limit):
                 raise HTTPException(422, f"{first}: {next(iter(problems.values()))}")
             purge(db, role)
             entry, token = new_id(), secrets.token_urlsafe(24)
-            saved = {"values": rows, "consent": task["consent"], "consent_at": now() if task["consent"] else None}
+            code = body.language if body.language in offered(role) else role["language"]
+            saved = {"values": rows, "language": code, "consent": said(role, task["consent"], code), "consent_at": now() if task["consent"] else None}
             db.execute("INSERT INTO companion_entries VALUES (?,?,?,?,?,?,?,'pending',?,?,NULL,?)",
                        (entry, who["tenant_id"], role["id"], task["id"], task["title"], who["id"], json.dumps(saved), identity.digest(token), now() + APPROVAL_SECONDS, now()))
-        return {"entry_id": entry, "values": rows, "approval_token": token, "alert": alert_for(r["value"] for r in rows)}
+        alert, spoken = alert_for((r["value"] for r in rows), code)
+        return {"entry_id": entry, "values": rows, "approval_token": token, "alert": alert, "alert_language": spoken}
 
     @api.post("/v1/entries/{entry_id}/confirm")
     def confirm(entry_id: str, body: Approval, who=Depends(on_role)):
@@ -356,9 +398,10 @@ def build(client, manager, running, limit):
                 raise HTTPException(409, "This took too long. Please start again.")
             if done.rowcount:
                 audit(db, who, "entry_confirmed", entry_id)
-            task = next((t for t in device_role(db, who)["tasks"] if t["id"] == row["task_id"]), {})
+            role = device_role(db, who)
+            task = next((t for t in role["tasks"] if t["id"] == row["task_id"]), {})
         # A repeated confirmation, for example after a lost reply, returns the same reference.
-        return {"reference": row["reference"], "message": task.get("done_message", "")}
+        return {"reference": row["reference"], "message": said(role, task.get("done_message", ""), json.loads(row["body"]).get("language"))}
 
     @api.delete("/v1/entries/{entry_id}", status_code=204)
     def abandon(entry_id: str, who=Depends(on_role)):
@@ -474,12 +517,12 @@ def build(client, manager, running, limit):
         if body.template not in TEMPLATES:
             raise HTTPException(422, "Choose a starting point from the list")
         start_from = TEMPLATES[body.template]["role"]
-        role, role_id = Role(**{k: v for k, v in start_from.items() if k not in ("content", "questions")}), new_id()
+        role, role_id = Role(**{k: v for k, v in start_from.items() if k not in ("content", "questions")}, languages=tongue.ORDER if body.template in tongue.SAMPLES else []), new_id()
         with connection() as db:
             if db.execute("SELECT COUNT(*) AS n FROM companion_roles WHERE tenant_id=?", (who["tenant_id"],)).fetchone()["n"] >= 50:
                 raise HTTPException(409, "You have 50 roles. Remove one first.")
             db.execute("INSERT INTO companion_roles VALUES (?,?,?,1,?)", (role_id, who["tenant_id"], json.dumps(role.model_dump()), time.time_ns() // 1_000_000))
-            for item in start_from["content"]:
+            for item in start_from["content"] + tongue.SAMPLES.get(body.template, []):
                 db.execute("INSERT INTO companion_knowledge VALUES (?,?,?,?,?,?)", (new_id(), who["tenant_id"], PREFIX + role_id, item["title"], item["text"], now()))
             fill_questions(db, who, role_id, [Question(**q) for q in start_from["questions"]])
             audit(db, who, "role_added", role_id)
@@ -492,7 +535,7 @@ def build(client, manager, running, limit):
             content = [dict(r) for r in db.execute("SELECT id,title FROM companion_knowledge WHERE tenant_id=? AND domain=? ORDER BY title,id", (who["tenant_id"], PREFIX + role_id))]
             subjects = {r["subject"]: r["n"] for r in db.execute("SELECT subject,COUNT(*) AS n FROM companion_questions WHERE tenant_id=? AND role_id=? GROUP BY subject ORDER BY subject", (who["tenant_id"], role_id))}
             devices = [dict(r) for r in db.execute("SELECT d.id,d.model,d.app_version,d.last_seen,h.battery,h.charging FROM companion_devices d LEFT JOIN companion_health h ON h.device_id=d.id WHERE d.tenant_id=? AND d.role_id=? AND d.kind='device' ORDER BY d.last_seen DESC", (who["tenant_id"], role_id))]
-        return {"role": role, "content": content, "questions": subjects, "devices": [{**d, "charging": None if d["charging"] is None else bool(d["charging"]), "online": d["last_seen"] > now() - 120} for d in devices]}
+        return {"role": role, "texts": texts(role), "content": content, "questions": subjects, "devices": [{**d, "charging": None if d["charging"] is None else bool(d["charging"]), "online": d["last_seen"] > now() - 120} for d in devices]}
 
     @api.put("/v1/roles/{role_id}", status_code=204)
     def save_role(role_id: str, body: Role, who=Depends(manager)):
@@ -571,7 +614,7 @@ def build(client, manager, running, limit):
             out = []
             for r in rows:
                 entry = {**{k: r[k] for k in ("id", "task_id", "title", "status", "reference", "created_at")}, "values": json.loads(r["body"])["values"], "linked": None}
-                entry["urgent"] = r["status"] == "new" and alert_for(v["value"] for v in entry["values"]) is not None
+                entry["urgent"] = r["status"] == "new" and alert_for(v["value"] for v in entry["values"])[0] is not None
                 code = next((v["value"] for v in entry["values"] if v["key"] in links and v["value"]), None)
                 source = code and db.execute("SELECT title,body FROM companion_entries WHERE tenant_id=? AND reference=?", (who["tenant_id"], code)).fetchone()
                 if source:

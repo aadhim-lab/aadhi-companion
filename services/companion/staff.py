@@ -5,7 +5,7 @@ Owners and admins see every role. A member sees only the roles they were given.
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
-from . import brain
+from . import language
 from .store import audit, connection, new_id, now
 
 REPEAT_SECONDS, KEEP_DAYS = 120, 30
@@ -21,7 +21,7 @@ def visible(db, who):
 
 def raise_alert(db, who, text):
     """Tell staff that someone at a role's device may need help. What was said is not stored here."""
-    kind = "crisis" if brain.CRISIS.search(text) else "emergency" if brain.EMERGENCY.search(text) else None
+    kind = language.danger(text)
     if not kind or not who["role_id"]:
         return
     db.execute("DELETE FROM companion_alerts WHERE created_at<?", (now() - KEEP_DAYS * 86400,))

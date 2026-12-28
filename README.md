@@ -29,12 +29,12 @@ One Aadhi device does one job for one business. The business chooses the job (it
 ```sh
 python -m pip install -r requirements.txt
 AADHI_DB_PATH=data/aadhi.db uvicorn services.companion.main:app --port 8001
-python -m unittest tests.test_companion tests.test_roles tests.test_voice tests.test_staff
+python -m unittest tests.test_companion tests.test_roles tests.test_voice tests.test_staff tests.test_languages
 ```
 
 API reference: `/docs` on the running service.
 
-Set `AADHI_ASSISTANT_ENABLED=1` and the existing `AADHI_AI_*` values to connect a model. Without one, Aadhi quotes approved content, sets reminders, remembers and prepares requests, in English only. Model calls count towards `AADHI_ASSISTANT_DAILY_LIMIT` (100 per organisation per day by default).
+Set `AADHI_ASSISTANT_ENABLED=1` and the existing `AADHI_AI_*` values to connect a model. Without one, Aadhi quotes approved content, sets reminders, remembers and prepares requests. Reminders and memory work in English only without a model. Model calls count towards `AADHI_ASSISTANT_DAILY_LIMIT` (100 per organisation per day by default).
 
 ## Staff
 
@@ -70,7 +70,7 @@ A device connects to the WebSocket `/v1/voice` with `Authorization: Bearer <devi
 
 | Device sends | Meaning |
 |---|---|
-| `{"type":"start","mode":"talk"}` | First message. Use `"listen"` during a form, to get words without a reply |
+| `{"type":"start","mode":"talk"}` | First message. May carry `language`, one of the codes in `languages` in the config. Use `"listen"` during a form, to get words without a reply |
 | binary | Raw mono 16-bit sound at 16,000 Hz, about 100 ms at a time, at most 16,000 bytes |
 | `{"type":"say","text":"..."}` | Speak this text, up to 500 letters |
 | `{"type":"interrupt"}` | Stop speaking |
@@ -87,6 +87,15 @@ A device connects to the WebSocket `/v1/voice` with `Authorization: Bearer <devi
 | `error` | `code` and `message`. Codes: `unavailable`, `signin`, `microphone`, `exam`, `limit`, `refused`, `voice`, `audio`, `message` |
 
 Close code 4401 means the device must be connected again (HTTP 403 if refused before the connection opens). 4409 means the same device opened a newer connection.
+
+## Languages
+
+The hospital starting points come in English, Hindi, Tamil, Telugu and Kannada. People choose on the first screen, and the device returns to the main language when they finish. Any role can offer more under its **Languages** tab. A language appears on the device only when every text of the role is translated.
+
+- Questions and choices are stored in the main language, so staff read one kind of record. What people type or say stays as they gave it. The permission text is stored in the language they saw.
+- Danger words are checked in all five languages every time, in their own script and in English letters.
+- Answers come from the text under **Content**, so add a text for each language.
+- `GET /v1/devices/me/config` has `languages` (code to name) and, in the role, `translations`. A personal device changes its language with `PUT /v1/devices/me/language` and `{"language":"ta-IN"}`.
 
 ## Put it online
 
@@ -124,6 +133,7 @@ The user creates a setup code under You. The device sends it to `POST /v1/device
 - Records stay in Aadhi. There is no connection to a hospital system yet.
 - Live voice is tested only against a stand-in for the speech service, not with a real account, real speech or measured delays.
 - With natural voice, the sound goes to the speech service. Tell people so in the consent text, and check the service's data terms before using it with patients.
-- The fixed emergency and crisis replies recognise English phrases only.
-- Fixed buttons on the device are in English.
+- **A native speaker must check every Hindi, Tamil, Telugu and Kannada text before real patients use it**, above all the permission text, the emergency replies in `services/companion/language.py` and the danger words. No native speaker has checked them yet.
+- Danger words cover common phrases. They can miss unusual wording, dialects and spelling, so they never replace a person at the desk.
+- Exam and practice screens, and the setup screens for the business, are in English.
 - The sample content is for demonstration and needs replacing with approved content.

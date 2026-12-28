@@ -88,6 +88,14 @@ A device connects to the WebSocket `/v1/voice` with `Authorization: Bearer <devi
 
 Close code 4401 means the device must be connected again (HTTP 403 if refused before the connection opens). 4409 means the same device opened a newer connection.
 
+## Conversation and forms
+
+In a conversation, Aadhi offers the form a person seems to want. With an AI model connected, a form can also be filled in from one free answer (`POST /v1/forms/{id}/fill`). The device then asks only for required answers that are missing, and the person checks everything before it is saved.
+
+- Permission comes first. What someone says for a form is sent to the model only after they agree.
+- A phone number, reference number, number or year that the person did not say is thrown away. Other answers are checked by the same rules as typed ones.
+- Emergency, crisis and secret-sharing words never reach the model.
+
 ## Languages
 
 The hospital starting points come in English, Hindi, Tamil, Telugu and Kannada. People choose on the first screen, and the device returns to the main language when they finish. Any role can offer more under its **Languages** tab. A language appears on the device only when every text of the role is translated.

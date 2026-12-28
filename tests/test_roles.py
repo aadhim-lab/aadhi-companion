@@ -48,6 +48,47 @@ class RoleTests(Base):
             self.fill(key, {**PATIENT, **change}, expect=422)
         self.assertEqual(self.call("POST", "/v1/forms/new-patient/check", key, key="phone", value="98765")["problem"], "Enter a 10-digit mobile number")
 
+    # free speech
+
+    def fill_from(self, key, said, answer, consent=True, expect=200):
+        with patch.dict("os.environ", {"AADHI_ASSISTANT_ENABLED": "1"}), patch("services.core.ai_gateway.generate", return_value=answer if isinstance(answer, str) else json.dumps({"values": answer})) as model:
+            return self.call("POST", "/v1/forms/new-patient/fill", key, expect, text=said, consent=consent), model
+
+    def test_one_free_answer_fills_the_form(self):
+        token = self.owner(); _, key = self.at_work(token, self.role(token, "reception"))
+        said = "I am Meena, born 12 March 1980, my number is 98765 43210, my eyes are blurred"
+        full = {"full_name": "Meena", "birth_date": "1980-03-12", "phone": "9876543210", "department": "Eye", "reason": "my eyes are blurred"}
+        self.assertEqual(self.fill_from(key, said, full)[0], {"values": full, "alert": None, "alert_language": None})
+        _, model = self.fill_from(key, said, full, consent=False, expect=422)
+        model.assert_not_called()
+        self.assertEqual(self.call("POST", "/v1/forms/new-patient/fill", key, text=said, consent=True)["values"], {})  # no model
+
+    def test_what_a_model_makes_up_is_thrown_away(self):
+        token = self.owner(); _, key = self.at_work(token, self.role(token, "reception"))
+        invented = {"full_name": "Meena", "phone": "9999999999", "birth_date": "1975-01-01", "gender": "Queen", "admin": "yes", "address": True}
+        self.assertEqual(self.fill_from(key, "I am Meena", invented)[0]["values"], {"full_name": "Meena"})
+        for broken in ("no idea", '{"values": [1]}', '{"values": '):
+            self.assertEqual(self.fill_from(key, "I am Meena", broken)[0]["values"], {})
+
+    def test_an_emergency_never_reaches_the_model(self):
+        token = self.owner(); _, key = self.at_work(token, self.role(token, "reception"))
+        for said in ("I am Meena and I have chest pain", "நெஞ்சு வலிக்கிறது"):
+            out, model = self.fill_from(key, said, {"full_name": "Meena"})
+            model.assert_not_called()
+            self.assertIn("112", out["alert"])
+        self.assertEqual(len(self.call("GET", "/v1/alerts", token)["alerts"]), 1)
+
+    def test_a_conversation_offers_the_right_form(self):
+        token = self.owner(); _, key = self.at_work(token, self.role(token, "reception"))
+        for said, wanted in (("I want to register as a new patient", "new-patient"), ("புதிய நோயாளி பதிவு", "new-patient"), ("I have an appointment, how do I check in?", "check-in"), ("What are the visiting hours?", None)):
+            found = self.say(key, said)["proposal"]
+            self.assertEqual(found and found["task_id"], wanted, said)
+        with patch.dict("os.environ", {"AADHI_ASSISTANT_ENABLED": "1"}), patch("services.core.ai_gateway.generate") as model:
+            for task, wanted in (("new-patient", "new-patient"), ("delete-everything", None), (["x"], None)):
+                model.return_value = json.dumps({"reply": "Sure", "proposal": {"type": "form", "task_id": task}})
+                found = self.say(key, "My eyes are blurred")["proposal"]
+                self.assertEqual(found and found["task_id"], wanted)
+
     def test_emergency_words_alert_at_once(self):
         token = self.owner(); _, key = self.at_work(token, self.role(token, "reception"))
         self.assertIn("112", self.call("POST", "/v1/forms/new-patient/check", key, key="reason", value="chest pain since morning")["alert"])

@@ -145,8 +145,30 @@ function menu() {
 }
 
 // ---------- forms ----------
-function form(task) {
-  stage = "form"; const values = {}; let alert = null, reviewing = false;
+// With an AI model, one free answer can fill in several questions. words is what they already said in a conversation.
+function form(task, words = "") {
+  stage = "form"; const values = {}; let alert = null, reviewing = false, filled = false;
+  const after = (i) => { let n = i + 1; while (filled && n < task.fields.length && (values[task.fields[n].key] || !task.fields[n].required)) n++; return n; };
+  const onward = (i) => { const n = after(i); reviewing || n >= task.fields.length ? check() : ask(n); };
+  const fill = async (text) => {
+    mood("thinking", w("Thinking"));
+    try {
+      const r = await api("POST", `/forms/${task.id}/fill`, { text, consent: true, language: lang });
+      if (stage !== "form") return;
+      if (r.alert) { alert = r.alert; say(alert, r.alert_language); }
+      if (Object.keys(r.values).length) { Object.assign(values, r.values); filled = true; } else if (!r.alert) toast(w("I didn't get that. Let's go one question at a time."));
+    } finally { mood(); }
+    onward(-1);
+  };
+  const begin = () => {
+    if (!config.assistant || task.fields.length < 3) return ask(0);
+    if (words) return fill(words).catch((err) => { toast(err.message); ask(0); });
+    const box = h("textarea", { maxlength: 2000, "aria-label": w("Tell me in your own words") });
+    screen(t(task.title), h("h1", {}, w("Tell me in your own words")), h("p", { class: "soft" }, w("Say everything together. I'll fill in the form, and you can check it.")),
+      h("form", { class: "chat", onsubmit: act(() => (box.value.trim() ? fill(box.value.trim()) : ask(0))) }, h("div", { class: "answer" }, box, micButton((heard) => { box.value = `${box.value} ${heard}`.trim(); })),
+        h("div", { class: "row" }, h("button", { class: "main" }, w("Continue")), h("button", { type: "button", onclick: () => ask(0) }, w("Answer one by one")))));
+    sayOwn("Tell me in your own words");
+  };
   const alertBox = () => alert && h("p", { class: "alert", role: "alert" }, alert);
   const ask = (i) => {
     const f = task.fields[i]; const problem = h("p", { class: "problem", role: "alert" });
@@ -154,7 +176,7 @@ function form(task) {
       const r = await api("POST", `/forms/${task.id}/check`, { key: f.key, value, language: lang });
       if (r.alert) { alert = r.alert; say(alert, r.alert_language); }
       if (r.problem) { problem.textContent = w(r.problem); if (!r.alert) sayOwn(r.problem); return; }
-      values[f.key] = r.value; reviewing || i + 1 === task.fields.length ? check() : ask(i + 1);
+      values[f.key] = r.value; onward(i);
     };
     let input;
     if (f.type === "choice") input = h("div", { class: "choices" }, f.choices.map((c) => h("button", { type: "button", "aria-pressed": String(values[f.key] === c), onclick: act(() => next(c)) }, t(c))));
@@ -188,8 +210,8 @@ function form(task) {
     screen(w("Thank you"), alertBox(), h("p", {}, w("Your reference number")), h("p", { class: "code" }, done.reference), done.message && h("p", {}, done.message), h("div", {}, h("button", { class: "main", onclick: home }, w("Finish"))));
     done.message ? say(done.message) : sayOwn("Thank you");
   };
-  if (!task.consent) return ask(0);
-  screen(t(task.title), h("h1", {}, w("Before we start")), h("p", {}, t(task.consent)), h("div", { class: "row" }, h("button", { class: "main", onclick: () => ask(0) }, w("I agree")), h("button", { onclick: menu }, w("No, go back"))));
+  if (!task.consent) return begin();
+  screen(t(task.title), h("h1", {}, w("Before we start")), h("p", {}, t(task.consent)), h("div", { class: "row" }, h("button", { class: "main", onclick: act(begin) }, w("I agree")), h("button", { onclick: menu }, w("No, go back"))));
   sayText(task.consent);
 }
 
@@ -203,7 +225,9 @@ function ask(task) {
     try {
       session ||= (await api("POST", "/sessions", { language: lang })).session_id;
       const r = await api("POST", `/sessions/${session}/turns`, { text, input: "touch", language: lang, idempotency_key: key });
-      log.append(h("div", { class: "hers" }, r.reply_text, r.sources.length > 0 && h("small", {}, w("From") + ": " + r.sources.map((x) => x.title).join(", ")))); mood(); if (stage === "ask") say(r.reply_text, r.language);
+      log.append(h("div", { class: "hers" }, r.reply_text, r.sources.length > 0 && h("small", {}, w("From") + ": " + r.sources.map((x) => x.title).join(", ")))); mood();
+      const next = r.proposal?.type === "form" && role.tasks.find((x) => x.id === r.proposal.task_id);
+      if (next) log.append(h("div", {}, h("button", { class: "main", onclick: () => { hush(); form(next, config.assistant ? text : ""); } }, t(next.title)))); if (stage === "ask") say(r.reply_text, r.language);
     } catch (err) { mood(); log.append(h("div", { class: "hers" }, err.message)); if (stage === "ask") box.value = text; }
     busy = false; log.scrollTop = log.scrollHeight; lastTouch = Date.now();
   };

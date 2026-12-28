@@ -173,7 +173,8 @@ def for_device(role):
             "translations": {c: role["translations"][c] for c in names if c != role["language"]}, "allow": {"conversation": talk, "memory": False, "reminders": False, "camera": role["camera"]}}
 
 def as_domain(role):
-    return {"id": PREFIX + role["id"], "name": role["name"], "guidance": role["guidance"] + " Stay within this role and decline unrelated requests.", "action": None}
+    return {"id": PREFIX + role["id"], "name": role["name"], "guidance": role["guidance"] + " Stay within this role and decline unrelated requests.", "action": None,
+            "forms": [{"id": t["id"], "titles": [t["title"], *(role["translations"][c][t["title"]] for c in offered(role) if c != role["language"])]} for t in role["tasks"] if t["kind"] == "form"]}
 
 def may_talk(db, who, role):
     if not any(t["kind"] == "ask" for t in role["tasks"]):
@@ -236,6 +237,20 @@ def alert_for(values, code="en-IN"):
 class FieldCheck(BaseModel):
     key: str = Field(max_length=40)
     value: str = Field(max_length=2000)
+    language: str | None = Field(default=None, max_length=10)
+
+def heard(field, value, text):
+    """Numbers must really have been said, because a model can make them up."""
+    digits, letters = re.sub(r"\D", "", tongue.plain_digits(text)), re.sub(r"[^0-9A-Z]", "", tongue.plain_digits(text).upper())
+    if field["type"] in ("phone", "number"):
+        return re.sub(r"\D", "", value) in digits
+    if field["type"] == "date":
+        return value[:4] in digits
+    return field["type"] != "reference" or value[3:] in letters
+
+class FormWords(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    consent: bool = False
     language: str | None = Field(default=None, max_length=10)
 
 class FormPreview(BaseModel):
@@ -358,6 +373,27 @@ def build(client, manager, running, limit):
             staff.raise_alert(db, who, body.value)  # now, because they may never finish the form
         alert, spoken = alert_for([body.value], body.language or role["language"])
         return {"value": value, "problem": problem, "alert": alert, "alert_language": spoken}
+
+    @api.post("/v1/forms/{task_id}/fill")
+    def fill(task_id: str, body: FormWords, who=Depends(on_role)):
+        """Fill in what one free answer covers. The device asks for the rest, and the person checks all of it."""
+        limit(("fill", who["id"]), 6, 60)
+        with connection() as db:
+            role, task = task_of(db, who, task_id, "form")
+            if open_attempt(db, who, "exam"):
+                raise HTTPException(403, "Finish the exam first")
+            if task["consent"] and not body.consent:
+                raise HTTPException(422, "Consent is needed before these details can be used")
+            staff.raise_alert(db, who, body.text)
+        alert, spoken = alert_for([body.text], body.language or role["language"])
+        found = brain.read_details(who, body.text, task["fields"], datetime.now())
+        values = {}
+        with connection() as db:
+            for field in task["fields"]:
+                value, problem = clean({**field, "required": False}, found.get(field["key"]), finder(db, who))
+                if value and not problem and heard(field, value, body.text):
+                    values[field["key"]] = value
+        return {"values": values, "alert": alert, "alert_language": spoken}
 
     @api.post("/v1/forms/{task_id}/preview", status_code=201)
     def preview(task_id: str, body: FormPreview, who=Depends(on_role)):

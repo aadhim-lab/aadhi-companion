@@ -388,7 +388,7 @@ def device_config(device_id: str, who=Depends(client)):
     with connection() as db:
         settings, _ = settings_of(db, who["tenant_id"])
         role = roles.device_role(db, who)
-        return {"config_version": config_version(db, who), "companion_name": settings["companion_name"], "language": language_of(db, who, role), "languages": languages_of(role), "voice": speech.enabled(),
+        return {"config_version": config_version(db, who), "companion_name": settings["companion_name"], "language": language_of(db, who, role), "languages": languages_of(role), "voice": speech.enabled(), "assistant": assistant.enabled(),
                 "role": roles.for_device(role), "mode": who["mode"], "camera_enabled": bool(who["camera_enabled"]) and (not role or role["camera"]), "mic_enabled": bool(who["mic_enabled"]), "domains": [] if role else domain_cards(db, who["tenant_id"], settings)}
 
 @app.get("/v1/devices")

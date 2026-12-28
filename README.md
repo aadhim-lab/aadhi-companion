@@ -10,6 +10,7 @@ One Aadhi device does one job for one business. The business chooses the job (it
 | Live voice for devices | `services/companion/voice.py`, `speech.py` |
 | Replies and safety rules | `services/companion/brain.py` |
 | Staff access and emergency alerts | `services/companion/staff.py`, `apps/companion/records.js` |
+| The organisation's AI key | `services/companion/ai.py` |
 | A patient's visit across desks | `services/companion/visits.py`, `apps/companion/visits.js` |
 | App updates for devices | `services/companion/updates.py` |
 | Companion app and setup screens | `apps/companion/` (`app.js`, `roles.js`) |
@@ -31,12 +32,14 @@ One Aadhi device does one job for one business. The business chooses the job (it
 ```sh
 python -m pip install -r requirements.txt
 AADHI_DB_PATH=data/aadhi.db uvicorn services.companion.main:app --port 8001
-python -m unittest tests.test_companion tests.test_roles tests.test_voice tests.test_staff tests.test_languages tests.test_visits
+python -m unittest tests.test_companion tests.test_roles tests.test_voice tests.test_staff tests.test_languages tests.test_visits tests.test_ai
 ```
 
 API reference: `/docs` on the running service.
 
-Set `AADHI_ASSISTANT_ENABLED=1` and the existing `AADHI_AI_*` values to connect a model. Without one, Aadhi quotes approved content, sets reminders, remembers and prepares requests. Reminders and memory work in English only without a model. Model calls count towards `AADHI_ASSISTANT_DAILY_LIMIT` (100 per organisation per day by default).
+The owner connects an AI model under **Organisation**, **AI service**, by pasting a key from [Google AI Studio](https://aistudio.google.com/apikey) (free, test sites only) or Sarvam. Aadhi tries the key once, encrypts it with a lock file kept beside the database (`AADHI_SECRET_FILE`), and never shows it again. Google may use what a free key sends, and its [terms](https://ai.google.dev/gemini-api/terms) rule out personal details, clinical practice and users under 18.
+
+A server can also provide one model for everyone. Set `AADHI_ASSISTANT_ENABLED=1` and the existing `AADHI_AI_*` values to connect a model. Without one, Aadhi quotes approved content, sets reminders, remembers and prepares requests. Reminders and memory work in English only without a model. Model calls count towards `AADHI_ASSISTANT_DAILY_LIMIT` (100 per organisation per day by default).
 
 ## Staff
 

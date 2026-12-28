@@ -273,8 +273,8 @@ async function you(body) {
 // ---------- customise / organisation ----------
 async function space(body) {
   const { space: sp, all_domains } = s.me; const org = sp.kind === "organisation";
-  let knowledge, requests, people, desks, doctors;
-  try { [{ knowledge }, { requests }, { people }, { desks }, { doctors }] = await Promise.all([api("GET", "/org/knowledge"), org ? api("GET", "/org/requests") : { requests: [] }, api("GET", "/org/team"), api("GET", "/desks"), api("GET", "/org/doctors")]); }
+  let knowledge, requests, people, desks, doctors, model;
+  try { [{ knowledge }, { requests }, { people }, { desks }, { doctors }, model] = await Promise.all([api("GET", "/org/knowledge"), org ? api("GET", "/org/requests") : { requests: [] }, api("GET", "/org/team"), api("GET", "/desks"), api("GET", "/org/doctors"), api("GET", "/org/ai")]); }
   catch (err) { return toast(err.message); }
   if (!stillOn("space")) return;
   const invited = h("div", {}); const nameOf = (id) => all_domains.find((d) => d.id === id)?.name;
@@ -284,6 +284,7 @@ async function space(body) {
       r.status === "sent" ? h("button", { onclick: act(async () => { await api("POST", `/org/requests/${r.id}/done`); draw(); }) }, "Mark done") : h("span", { class: "note" }, "Done")))),
     org && teamSection({ api, act }, people, desks),
     org && s.visits && doctorsSection({ api, act, again: () => space(body) }, people, doctors),
+    modelSection(model, () => space(body)),
     section("Companion", null, h("form", { onsubmit: act(async (f, form) => {
       const domains = [...form.querySelectorAll("[name=domains]:checked")].map((x) => x.value);
       if (!domains.length) throw new Error("Keep at least one area on.");
@@ -300,6 +301,18 @@ async function space(body) {
       const r = await api("POST", "/org/invitations", { email: f.email });
       invited.replaceChildren(h("p", { class: "note" }, `Send this code to ${f.email}. It lasts 24 hours.`), h("p", { class: "code" }, r.code));
     }) }, h("label", {}, "Email", h("input", { name: "email", type: "email", required: true })), h("div", {}, h("button", {}, "Create invitation"))), invited)));
+}
+
+function modelSection(model, again) {
+  const chosen = model.services.find((x) => x.id === model.chosen?.service); const owner = s.me.space.role === "owner";
+  const change = async () => { s.me = await api("GET", "/me"); await again(); };
+  return section("AI service", "With an AI model, Aadhi understands free speech and answers in its own words. Without one, it uses your approved content and set phrases.",
+    h("p", {}, chosen ? `Connected to ${chosen.name}.` : model.built_in ? "Connected through this server." : "Not connected."),
+    owner && h("form", { autocomplete: "off", onsubmit: act(async (f, form) => { await api("PUT", "/org/ai", { service: f.service, key: f.key.trim() }); form.reset(); toast("The key works. Aadhi is connected."); await change(); }) },
+      h("label", {}, "Service", h("select", { name: "service" }, model.services.map((x) => h("option", { value: x.id, selected: x.id === chosen?.id }, x.name)))),
+      h("label", {}, "Key", h("input", { name: "key", type: "password", required: true, minlength: 10, maxlength: 400, autocomplete: "off", spellcheck: "false" }), h("small", {}, "Paste it only here, never in a chat or email. It is stored locked on this server and is never shown again.")),
+      model.services.some((x) => x.test_only) && h("p", { class: "note" }, "Google may use and read what a free key sends, so use made-up details only. Its terms don't allow clinical practice or users under 18."),
+      h("div", { class: "row" }, h("button", {}, chosen ? "Replace key" : "Connect"), chosen && h("button", { type: "button", class: "plain danger", onclick: act(async () => { await api("DELETE", "/org/ai"); await change(); }) }, "Disconnect"))));
 }
 
 // Staff and managers of an organisation are told about emergencies whichever screen they are on.

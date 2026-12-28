@@ -21,7 +21,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, Field, field_validator
 from services.core import assistant, identity, storage
-from . import brain, roles, speech, staff, updates, visits, voice
+from . import ai, brain, roles, speech, staff, updates, visits, voice
 from . import language as tongue
 from .store import audit, connection, initialize, load, new_id, now
 
@@ -209,7 +209,7 @@ def me(who=Depends(account)):
         spaces = [dict(r) for r in db.execute("SELECT t.id,t.name,m.role FROM tenants t JOIN memberships m ON m.tenant_id=t.id WHERE m.user_id=? ORDER BY t.name,t.id", (who["user_id"],))]
         return {"profile": profile_of(db, who), "space": {"id": who["tenant_id"], "role": who["role"], **settings}, "spaces": spaces,
                 "domains": domain_cards(db, who["tenant_id"], settings), "all_domains": [{"id": d["id"], "name": d["name"]} for d in brain.DOMAINS],
-                "languages": brain.LANGUAGES, "model_enabled": assistant.enabled()}
+                "languages": brain.LANGUAGES, "model_enabled": ai.enabled(who["tenant_id"])}
 
 class Profile(BaseModel):
     display_name: str = Field(min_length=1, max_length=60)
@@ -388,7 +388,7 @@ def device_config(device_id: str, who=Depends(client)):
     with connection() as db:
         settings, _ = settings_of(db, who["tenant_id"])
         role = roles.device_role(db, who)
-        return {"config_version": config_version(db, who), "companion_name": settings["companion_name"], "language": language_of(db, who, role), "languages": languages_of(role), "voice": speech.enabled(), "assistant": assistant.enabled(),
+        return {"config_version": config_version(db, who), "companion_name": settings["companion_name"], "language": language_of(db, who, role), "languages": languages_of(role), "voice": speech.enabled(), "assistant": ai.enabled(who["tenant_id"]),
                 "role": roles.for_device(role), "mode": who["mode"], "camera_enabled": bool(who["camera_enabled"]) and (not role or role["camera"]), "mic_enabled": bool(who["mic_enabled"]), "domains": [] if role else domain_cards(db, who["tenant_id"], settings)}
 
 @app.get("/v1/devices")
@@ -697,6 +697,7 @@ def finish_request(request_id: str, who=Depends(manager)):
 
 app.include_router(updates.build(client))
 app.include_router(staff.build(account, manager, roles.role_of, visits.leave))
+app.include_router(ai.build(account, manager))
 app.include_router(visits.build(account, manager, roles.role_of))
 app.include_router(roles.build(client, manager, running, limit))
 voice.build(app, find_client, running, limit, language_of,

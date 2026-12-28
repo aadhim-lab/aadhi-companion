@@ -11,7 +11,8 @@ import unicodedata
 from datetime import datetime, timedelta
 from pathlib import Path
 from threading import BoundedSemaphore
-from services.core import ai_gateway, assistant
+from services.core import assistant
+from . import ai
 from . import language as tongue
 
 DOMAINS = json.loads((Path(__file__).parent / "domains.json").read_text(encoding="utf-8"))
@@ -124,7 +125,7 @@ def respond(who, text, domain, language, sources, memories, history, profile, no
         if re.search(r"\bwhat do you (?:remember|know) about me\b", text, re.I):
             return _reply("You asked me to remember: " + "; ".join(memories[:10]) + "." if memories else "I haven't saved anything about you. Say \"remember that\" followed by something, and I'll ask before I keep it.", "basic")
     chunks = retrieve(text, sources)
-    if assistant.enabled():
+    if ai.enabled(who["tenant_id"]):
         answer = _ask_model(who, text, domain, tongue.answer_in(text, language), chunks, memories if personal else [], history, profile, now, companion_name)
         if answer:
             return answer
@@ -200,7 +201,7 @@ def _generate(who, messages):
         return None
     try:
         assistant.reserve_usage(who["user_id"], who["tenant_id"])
-        return ai_gateway.generate(messages, timeout=30)
+        return ai.generate(who["tenant_id"], messages)
     except PermissionError:
         raise
     except Exception as exc:
@@ -211,7 +212,7 @@ def _generate(who, messages):
 
 def read_details(who, text, fields, now):
     """Pick the answers to a form out of free speech. Nothing here is trusted: the caller checks every value."""
-    if not assistant.enabled() or tongue.danger(text) or SECRET.search(text) or CARD.search(text):
+    if not ai.enabled(who["tenant_id"]) or tongue.danger(text) or SECRET.search(text) or CARD.search(text):
         return {}
     asked = [{"key": f["key"], "question": f["label"], "type": f["type"], **({"choices": f["choices"]} if f["type"] == "choice" else {})} for f in fields]
     system = f"""You fill in a form from what a person said. Today is {now.date().isoformat()}.

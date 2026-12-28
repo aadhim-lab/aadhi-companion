@@ -149,4 +149,29 @@ class LiveVoiceTest {
         LiveVoice(url, "wrong").open(LiveVoice.Mode.TALK, log)
         assertEquals("ended SIGNED_OUT", log.next())
     }
+
+    /** Needs a platform, the code of a personal device and the code of a device with a role. Skipped otherwise. */
+    @Test fun changesLanguageOnTheRealPlatform() {
+        val url = System.getenv("AADHI_VOICE_URL") ?: return
+        val credentials = HttpBackend.register(url, System.getenv("AADHI_PERSONAL_CODE") ?: return, "bench", "0.3")
+        val platform = HttpBackend(url, credentials)
+        for (words in Words.all) {
+            platform.chooseLanguage(words.tag)
+            assertEquals(words.tag, platform.config().language)
+            val talk = Conversation(platform, ReminderBook(FileStore(kotlin.io.path.createTempDirectory().toFile())), { words.tag }, {})
+            talk.submit("chest pain", "touch")
+            assertFalse(talk.state.problem)
+            assertEquals(words.tag, talk.state.language, talk.state.reply)
+        }
+        assertEquals(Words.all.map { it.tag }.toSet(), platform.config().languages.keys.intersect(Words.all.map { it.tag }.toSet()))
+        LiveVoice(url, credentials.deviceToken).open(LiveVoice.Mode.LISTEN, log, "ta-IN").apply {
+            assertEquals("ready 24000", log.next())
+            say(Words.of("ta-IN").hello)
+            assertTrue(log.next().startsWith("sound"))
+            close()
+        }
+        val desk = HttpBackend(url, HttpBackend.register(url, System.getenv("AADHI_ROLE_CODE"), "bench", "0.3"))
+        assertNotNull(desk.config().role)
+        assertEquals(409, assertFailsWith<BackendException> { desk.chooseLanguage("ta-IN") }.status)
+    }
 }

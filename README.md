@@ -10,6 +10,7 @@ One Aadhi device does one job for one business. The business chooses the job (it
 | Live voice for devices | `services/companion/voice.py`, `speech.py` |
 | Replies and safety rules | `services/companion/brain.py` |
 | Staff access and emergency alerts | `services/companion/staff.py`, `apps/companion/records.js` |
+| Link to a hospital's system, the doctor's brief and answers | `services/companion/hospital.py`, `compounder.py`, `services/practice_hospital/` |
 | The organisation's AI key | `services/companion/ai.py` |
 | A patient's visit across desks | `services/companion/visits.py`, `apps/companion/visits.js` |
 | App updates for devices | `services/companion/updates.py` |
@@ -32,7 +33,7 @@ One Aadhi device does one job for one business. The business chooses the job (it
 ```sh
 python -m pip install -r requirements.txt
 AADHI_DB_PATH=data/aadhi.db uvicorn services.companion.main:app --port 8001
-python -m unittest tests.test_companion tests.test_roles tests.test_voice tests.test_staff tests.test_languages tests.test_visits tests.test_ai
+python -m unittest tests.test_companion tests.test_roles tests.test_voice tests.test_staff tests.test_languages tests.test_visits tests.test_ai tests.test_hospital
 ```
 
 API reference: `/docs` on the running service.
@@ -62,6 +63,20 @@ If someone at a device mentions an emergency or a crisis, those staff see and he
 | Owner, admin | Everything, but they cannot approve unless they are listed as a doctor |
 
 Aadhi never fills in a medicine or a dose. The doctor can take a prescription back until the pharmacy marks it ready. Deleting the registration deletes the visit. A desk's part is set under **Rules** in its setup.
+
+## The hospital's own system
+
+`services/practice_hospital/` is a made-up hospital's records system. It runs as its own service with its own data and speaks a small part of FHIR R4, the common standard for hospital systems. The owner connects it under **Organisation**.
+
+- **To the hospital:** a confirmed registration and an approved prescription. They wait in a queue and are sent again until the hospital has them, without making doubles. A prescription that is taken back is marked cancelled there.
+- **From the hospital:** allergies, earlier visits, notes, medicines, reports and stock. Aadhi reads them when someone asks and does not keep them.
+- **Same patient or not:** if the hospital already has the mobile number, reception or the doctor chooses. Aadhi never joins two records by itself.
+- **Brief:** before the doctor sees the patient, Aadhi shows what is on record with dates and sources, and says what is missing. It is read aloud only on request.
+- **Questions:** staff type or speak under **Visits**. Answers are built from the records and set phrases in five languages. A connected AI model only works out what was asked. It gets the question with this patient's name taken out, never a record. Questions about what to give or what is wrong go back to the doctor.
+
+Set `AADHI_HOSPITAL_URL` and `AADHI_HOSPITAL_TOKEN` on the server. An organisation cannot type in an address. A real hospital needs its own address, sign-in, patient numbers and field mapping, agreed with its IT team, and its own connection for each organisation. That is not built yet.
+
+To try it, register with mobile number `9876500001` (Meena Sample) or `9876500002` (Arjun Sample, no allergy on record).
 
 ## Device health and updates
 
@@ -163,7 +178,7 @@ The user creates a setup code under You. The device sends it to `POST /v1/device
 - Voice uses the browser's own speech service, which varies by browser and language.
 - Requests go to the organisation's inbox in Aadhi, not to an outside hospital, school or shop system.
 - No email verification, password reset, per-address rate limiting, billing or parental consent. All are needed before a public launch.
-- Records stay in Aadhi. There is no connection to a hospital system yet.
+- Only the practice hospital can be connected. Scanned reports and images are not read.
 - Live voice is tested only against a stand-in for the speech service, not with a real account, real speech or measured delays.
 - With natural voice, the sound goes to the speech service. Tell people so in the consent text, and check the service's data terms before using it with patients.
 - **A native speaker must check every Hindi, Tamil, Telugu and Kannada text before real patients use it**, above all the permission text, the emergency replies in `services/companion/language.py` and the danger words. No native speaker has checked them yet.

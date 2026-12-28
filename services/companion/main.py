@@ -21,7 +21,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, Field, field_validator
 from services.core import assistant, identity, storage
-from . import ai, brain, roles, speech, staff, updates, visits, voice
+from . import ai, brain, compounder, hospital, roles, speech, staff, updates, visits, voice
 from . import language as tongue
 from .store import audit, connection, initialize, load, new_id, now
 
@@ -36,7 +36,9 @@ PROFILE = {"display_name": "", "language": "en-IN", "timezone": "Asia/Kolkata", 
 async def lifespan(app):
     storage.initialize()
     initialize()
+    stop = hospital.run(compounder.needs_choice)
     yield
+    stop()
 
 app = FastAPI(title="Aadhi Companion", version="0.1.0", lifespan=lifespan)
 bearer = HTTPBearer(auto_error=False)
@@ -698,7 +700,9 @@ def finish_request(request_id: str, who=Depends(manager)):
 app.include_router(updates.build(client))
 app.include_router(staff.build(account, manager, roles.role_of, visits.leave))
 app.include_router(ai.build(account, manager))
-app.include_router(visits.build(account, manager, roles.role_of))
+_visits, _part, _find = visits.build(account, manager, roles.role_of)
+app.include_router(_visits)
+app.include_router(compounder.build(account, manager, _part, _find))
 app.include_router(roles.build(client, manager, running, limit))
 voice.build(app, find_client, running, limit, language_of,
             lambda language, who: new_session(NewSession(language=language), who),

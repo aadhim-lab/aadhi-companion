@@ -1,7 +1,7 @@
 import { h, icon, face, toast, setToast, testBanner } from "/kit.js";
 import { rolesView } from "/roles.js";
 import { desksView, teamSection, watchAlerts } from "/records.js";
-import { visitsView, doctorsSection, watchNotices, closeVisit } from "/visits.js";
+import { visitsView, doctorsSection, hospitalSection, watchNotices, closeVisit } from "/visits.js";
 
 const app = document.getElementById("app");
 setToast(document.getElementById("toast"));
@@ -95,15 +95,15 @@ function draw() {
   const body = h("div", { class: s.view === "talk" ? "" : "page" });
   app.replaceChildren(h("div", { class: "shell" }, body,
     h("nav", { class: "tabs", "aria-label": "Main" }, tabs.map(([id, name]) => h("button", { "aria-current": s.view === id && "page", onclick: () => { hush(); closeVisit(); s.view = id; draw(); } }, name)))));
-  ({ talk, you, space, visits: () => visitsView(body, { api, act, test: s.site?.test, current: () => stillOn("visits") }), records: () => desksView(body, { api, act, current: () => stillOn("records") }), roles: () => rolesView(body, { api, act, languages: s.me.languages, current: () => stillOn("roles") }) })[s.view](body);
+  ({ talk, you, space, visits: () => visitsView(body, { api, act, test: s.site?.test, listen, hush, language: s.me.profile.language, say: (text, language) => { s.voice = true; say(text, language); }, current: () => stillOn("visits") }), records: () => desksView(body, { api, act, current: () => stillOn("records") }), roles: () => rolesView(body, { api, act, languages: s.me.languages, current: () => stillOn("roles") }) })[s.view](body);
 }
 const area = () => s.me.domains.find((d) => d.id === s.domain);
 
 // ---------- talk ----------
 let recogniser = null;
 function mood(name, text) {
-  const stage = document.querySelector(".talk .stage"); if (!stage) return;
-  stage.className = "stage" + (name ? " is-" + name : "");
+  const stage = document.querySelector(".talk .stage, .listens"); if (!stage) return;
+  if (stage.matches(".stage")) stage.className = "stage" + (name ? " is-" + name : "");
   stage.querySelector(".state").textContent = text || "Tap the microphone or type";
 }
 function hush() { window.speechSynthesis?.cancel(); recogniser?.abort(); recogniser = null; mood(); }
@@ -116,7 +116,7 @@ function say(text, language) {
   u.onstart = () => mood("speaking", "Speaking"); u.onend = u.onerror = () => mood();
   speechSynthesis.speak(u);
 }
-function listen(button) {
+function listen(button, done = (text) => send(text, "voice")) {
   if (recogniser) { recogniser.stop(); return; }
   const R = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!R) return toast("This browser can't listen yet. Type instead, or open Aadhi in Chrome.");
@@ -131,7 +131,7 @@ function listen(button) {
   r.onstart = () => { live(true); mood("listening", "Listening"); };
   r.onresult = (e) => { heard = [...e.results].map((x) => x[0].transcript).join(" "); mood("listening", heard); };
   r.onerror = (e) => { if (e.error !== "aborted") toast(e.error === "not-allowed" ? "Microphone access is blocked. Allow it in your browser settings." : "I didn't catch that. Please try again."); };
-  r.onend = () => { live(false); const mine = recogniser === r; if (mine) { recogniser = null; mood(); } if (mine && heard.trim()) send(heard, "voice"); };
+  r.onend = () => { live(false); const mine = recogniser === r; if (mine) { recogniser = null; mood(); } if (mine && heard.trim()) done(heard.trim()); };
   r.start();
 }
 function talk(body) {
@@ -273,8 +273,8 @@ async function you(body) {
 // ---------- customise / organisation ----------
 async function space(body) {
   const { space: sp, all_domains } = s.me; const org = sp.kind === "organisation";
-  let knowledge, requests, people, desks, doctors, model;
-  try { [{ knowledge }, { requests }, { people }, { desks }, { doctors }, model] = await Promise.all([api("GET", "/org/knowledge"), org ? api("GET", "/org/requests") : { requests: [] }, api("GET", "/org/team"), api("GET", "/desks"), api("GET", "/org/doctors"), api("GET", "/org/ai")]); }
+  let knowledge, requests, people, desks, doctors, model, hospital;
+  try { [{ knowledge }, { requests }, { people }, { desks }, { doctors }, model, hospital] = await Promise.all([api("GET", "/org/knowledge"), org ? api("GET", "/org/requests") : { requests: [] }, api("GET", "/org/team"), api("GET", "/desks"), api("GET", "/org/doctors"), api("GET", "/org/ai"), api("GET", "/org/hospital")]); }
   catch (err) { return toast(err.message); }
   if (!stillOn("space")) return;
   const invited = h("div", {}); const nameOf = (id) => all_domains.find((d) => d.id === id)?.name;
@@ -284,6 +284,7 @@ async function space(body) {
       r.status === "sent" ? h("button", { onclick: act(async () => { await api("POST", `/org/requests/${r.id}/done`); draw(); }) }, "Mark done") : h("span", { class: "note" }, "Done")))),
     org && teamSection({ api, act }, people, desks),
     org && s.visits && doctorsSection({ api, act, again: () => space(body) }, people, doctors),
+    org && s.visits && hospital.available && hospitalSection({ api, act, again: () => space(body), owner: sp.role === "owner" }, hospital),
     modelSection(model, () => space(body)),
     section("Companion", null, h("form", { onsubmit: act(async (f, form) => {
       const domains = [...form.querySelectorAll("[name=domains]:checked")].map((x) => x.value);

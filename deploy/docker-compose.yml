@@ -9,6 +9,8 @@ services:
       AADHI_TEST_SITE: ${AADHI_TEST_SITE:-1}
       AADHI_DB_PATH: /data/aadhi.db
       AADHI_SPEECH_API_KEY: ${AADHI_SPEECH_API_KEY:-}
+      AADHI_HOSPITAL_URL: http://hospital:8002
+      AADHI_HOSPITAL_TOKEN: ${AADHI_SIGNUP_CODE:?}
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
     command:
       - sh
@@ -32,6 +34,19 @@ services:
     mem_limit: 1g
     cpus: 1.0
     security_opt: ["no-new-privileges:true"]
+  hospital: # made-up patients in a separate system, so the link to it is a real one
+    image: python:3.13-slim
+    restart: unless-stopped
+    depends_on: {web: {condition: service_healthy}}
+    environment:
+      AADHI_COMMIT: ${AADHI_COMMIT:?}
+      HOSPITAL_DB_PATH: /data/hospital.db
+      HOSPITAL_TOKEN: ${AADHI_SIGNUP_CODE:?}
+    command: [sh, -ec, "cd /app/$$AADHI_COMMIT/aadhi-companion-* && exec ../venv/bin/uvicorn services.practice_hospital.main:app --host 0.0.0.0 --port 8002"]
+    volumes: ["app:/app:ro", "hospital:/data"]
+    mem_limit: 256m
+    cpus: 0.5
+    security_opt: ["no-new-privileges:true"]
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -41,4 +56,4 @@ services:
     mem_limit: 256m
     cpus: 0.5
     security_opt: ["no-new-privileges:true"]
-volumes: {app: {}, data: {}, caddy: {}}
+volumes: {app: {}, data: {}, caddy: {}, hospital: {}}

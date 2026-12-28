@@ -442,6 +442,7 @@ def build(client, manager, running, limit):
                 if role["visit"] == "reception":
                     doctor = visits.begin(db, who, role, row, reference)
             task = next((t for t in role["tasks"] if t["id"] == row["task_id"]), {})
+        visits.hospital.wake.set()
         # A repeated confirmation, for example after a lost reply, returns the same reference.
         return {"reference": row["reference"], "message": said(role, task.get("done_message", ""), json.loads(row["body"]).get("language")), "doctor": doctor}
 

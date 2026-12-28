@@ -6,11 +6,10 @@ reaches the pharmacy until a doctor has approved it. Each desk sees only what it
 from datetime import date
 from typing import Annotated
 import json
-import time
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
-from . import language, staff
-from .store import audit, connection, new_id, now
+from . import hospital, language, staff
+from .store import audit, connection, new_id, next_id, now
 
 DAY = 86400
 WAITING, SEEN, SENT, READY, DONE = "waiting", "seen", "sent", "ready", "done"
@@ -43,10 +42,6 @@ class Handover(BaseModel):
 
 # ---------- moving a visit ----------
 
-def _next_id():
-    """Sorts in the order things were written, even within one second."""
-    return f"{time.time_ns():020d}-{new_id()}"
-
 def _doctors(db, tenant):
     waiting = {r["doctor_id"]: r["n"] for r in db.execute("SELECT doctor_id,COUNT(*) AS n FROM companion_visits WHERE tenant_id=? AND status IN ('waiting','seen') GROUP BY doctor_id", (tenant,))}
     rows = db.execute("SELECT user_id,name,registration,department,on_duty FROM companion_doctors WHERE tenant_id=? ORDER BY name,user_id", (tenant,))
@@ -60,23 +55,23 @@ def _choose(db, tenant, values):
     fits = match or [d for d in duty if not d["department"]] or duty
     return min(fits, key=lambda d: d["waiting"], default=None)
 
-def _tell(db, tenant, visit_id, audience, kind):
+def tell(db, tenant, visit_id, audience, kind):
     """One open notice of a kind is enough for each audience."""
     if not db.execute("SELECT 1 FROM companion_notices WHERE visit_id=? AND audience=? AND kind=? AND seen_at IS NULL", (visit_id, audience, kind)).fetchone():
-        db.execute("INSERT INTO companion_notices VALUES (?,?,?,?,?,?,NULL,NULL)", (_next_id(), tenant, visit_id, audience, kind, now()))
+        db.execute("INSERT INTO companion_notices VALUES (?,?,?,?,?,?,NULL,NULL)", (next_id(), tenant, visit_id, audience, kind, now()))
 
-def _settle(db, visit_id, *kinds):
+def settle(db, visit_id, *kinds):
     """Drop notices that no longer ask anyone to do anything."""
     for kind in kinds:
         db.execute("DELETE FROM companion_notices WHERE visit_id=? AND kind=? AND seen_at IS NULL", (visit_id, kind))
 
 def _give(db, tenant, visit_id, doctor):
-    _settle(db, visit_id, "patient", "nobody")
+    settle(db, visit_id, "patient", "nobody")
     if doctor:
         db.execute("UPDATE companion_visits SET doctor_id=?,version=version+1 WHERE id=?", (doctor["user_id"], visit_id))
-        _tell(db, tenant, visit_id, "doctor:" + doctor["user_id"], "patient")
+        tell(db, tenant, visit_id, "doctor:" + doctor["user_id"], "patient")
     else:
-        _tell(db, tenant, visit_id, "reception", "nobody")
+        tell(db, tenant, visit_id, "reception", "nobody")
 
 def begin(db, who, role, entry, reference):
     """Called when a patient confirms their details at a reception device. Returns the doctor's name, if one is on duty."""
@@ -84,11 +79,13 @@ def begin(db, who, role, entry, reference):
     doctor, visit_id = _choose(db, who["tenant_id"], values), new_id()
     db.execute("INSERT INTO companion_visits VALUES (?,?,?,?,NULL,?,1,?,?,?)", (visit_id, who["tenant_id"], entry["id"], reference, WAITING, json.dumps(EMPTY), now(), now() + role["retention_days"] * DAY))
     _give(db, who["tenant_id"], visit_id, doctor)
+    hospital.start(db, who["tenant_id"], visit_id, reference, values)
     audit(db, who, "visit_started", visit_id)
     return doctor and doctor["name"]
 
 def _drop(db, rows):
     for r in rows:
+        hospital.forget(db, r["id"])
         for table, column in (("companion_notices", "visit_id"), ("companion_visit_messages", "visit_id"), ("companion_visits", "id")):
             db.execute(f"DELETE FROM {table} WHERE {column}=?", (r["id"],))
 
@@ -191,6 +188,8 @@ def build(account, manager, load_role):
                 out |= {"forms": [{"title": entry["title"], "values": values}, *linked], "notes": body["notes"]}
             elif "pharmacy" not in have:
                 out["person"].pop("allergies")
+            if have - {"pharmacy"}:
+                out["hospital"] = hospital.link_of(db, visit_id)
             if medical or "pharmacy" in have:
                 # A draft is the doctor's own until it is approved.
                 if medical or body["approved"]:
@@ -208,7 +207,7 @@ def build(account, manager, load_role):
         if visit["version"] != plan.version:
             raise HTTPException(409, "This visit changed on another screen. Open it again.")
         db.execute("UPDATE companion_visits SET doctor_id=? WHERE id=?", (who["user_id"], visit_id))
-        _settle(db, visit_id, "patient", "nobody")
+        settle(db, visit_id, "patient", "nobody")
         body = {**json.loads(visit["body"]), "notes": plan.notes.strip(), "advice": plan.advice.strip(), "medicines": [m.model_dump() for m in plan.medicines]}
         return visit, mine["doctor"], body
 
@@ -231,8 +230,10 @@ def build(account, manager, load_role):
             status = SENT if content["medicines"] else DONE
             move(db, visit, status, content)
             if status == SENT:
-                _tell(db, who["tenant_id"], visit_id, "pharmacy", "prescription")
+                tell(db, who["tenant_id"], visit_id, "pharmacy", "prescription")
+            hospital.queue(db, who["tenant_id"], visit_id, "prescription", {"reference": visit["reference"], "round": len(content["withdrawn"]) + 1, "day": date.today().isoformat(), "doctor": doctor["name"], "notes": content["notes"], "advice": content["advice"], "medicines": content["medicines"]})
             audit(db, who, "visit_approved", visit_id)
+        hospital.wake.set()
         return {"status": status}
 
     @api.post("/v1/visits/{visit_id}/takeback", status_code=204)
@@ -242,11 +243,13 @@ def build(account, manager, load_role):
             body = json.loads(visit["body"])
             if visit["status"] != SENT:
                 raise HTTPException(409, "The pharmacy already prepared this. Send them a message instead." if visit["status"] == READY else "There is nothing to take back")
-            body["withdrawn"] = [*body["withdrawn"], {"approved": body["approved"], "medicines": body["medicines"], "advice": body["advice"]}][-10:]
+            hospital.queue(db, who["tenant_id"], visit_id, "withdraw", {"reference": visit["reference"], "round": len(body["withdrawn"]) + 1})
+            body["withdrawn"] = [*body["withdrawn"], {"approved": body["approved"], "medicines": body["medicines"], "advice": body["advice"]}]
             move(db, visit, SEEN, {**body, "approved": None})
-            _settle(db, visit_id, "prescription")
-            _tell(db, who["tenant_id"], visit_id, "pharmacy", "withdrawn")
+            settle(db, visit_id, "prescription")
+            tell(db, who["tenant_id"], visit_id, "pharmacy", "withdrawn")
             audit(db, who, "visit_taken_back", visit_id)
+        hospital.wake.set()
         return Response(status_code=204)
 
     # The pharmacy
@@ -257,7 +260,7 @@ def build(account, manager, load_role):
             if visit["status"] != before:
                 raise HTTPException(409, "This visit changed on another screen. Open it again.")
             move(db, visit, after)
-            _settle(db, visit_id, "prescription", "withdrawn")
+            settle(db, visit_id, "prescription", "withdrawn")
             audit(db, who, event, visit_id)
         return Response(status_code=204)
 
@@ -282,8 +285,8 @@ def build(account, manager, load_role):
                 raise HTTPException(409, "Approve the prescription first. Then you can write to the pharmacy.")
             profile = db.execute("SELECT body FROM companion_profiles WHERE tenant_id=? AND user_id=?", (who["tenant_id"], who["user_id"])).fetchone()
             name = mine["doctor"]["name"] if side == "doctor" else (json.loads(profile["body"])["display_name"] if profile else "") or "Pharmacy"
-            db.execute("INSERT INTO companion_visit_messages VALUES (?,?,?,?,?,?,?)", (_next_id(), who["tenant_id"], visit_id, side, name, body.text.strip(), now()))
-            _tell(db, who["tenant_id"], visit_id, "pharmacy" if side == "doctor" else f"doctor:{visit['doctor_id']}", "message")
+            db.execute("INSERT INTO companion_visit_messages VALUES (?,?,?,?,?,?,?)", (next_id(), who["tenant_id"], visit_id, side, name, body.text.strip(), now()))
+            tell(db, who["tenant_id"], visit_id, "pharmacy" if side == "doctor" else f"doctor:{visit['doctor_id']}", "message")
             audit(db, who, "visit_message", visit_id)
         return {"side": side}
 
@@ -364,4 +367,4 @@ def build(account, manager, load_role):
             db.execute("UPDATE companion_notices SET seen_by=?,seen_at=? WHERE id=? AND seen_at IS NULL", (who["user_id"], now(), notice_id))
         return Response(status_code=204)
 
-    return api
+    return api, me, find

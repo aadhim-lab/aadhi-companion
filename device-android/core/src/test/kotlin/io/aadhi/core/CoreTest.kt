@@ -139,6 +139,13 @@ class CoreTest {
         } finally { server.stop(0) }
     }
 
+    @Test fun showsTheAnswerWhenAProposalIsUnknown() {
+        val form = """"proposal":{"type":"form","task_id":"t1","title":"Register"}"""
+        assertEquals(TurnReply("t", "Here is the form"), AadhiJson.decodeFromString("""{"turn_id":"t","reply_text":"Here is the form",$form}"""))
+        assertEquals(VoiceReply("Here is the form"), AadhiJson.decodeFromString("""{"type":"reply","text":"Here is the form",$form}"""))
+        assertNull(AadhiJson.decodeFromString<TurnReply>("""{"turn_id":"t","reply_text":"Hi","proposal":null}""").proposal)
+    }
+
     @Test fun readsRoleFromConfig() {
         val text = """{"config_version":3,"role":{"id":"r1","name":"Exam desk","tasks":[{"kind":"exam"}],"allow":{"camera":false}}}"""
         assertEquals(Role("r1", "Exam desk"), AadhiJson.decodeFromString<DeviceConfig>(text).role)

@@ -1,7 +1,16 @@
 package io.aadhi.core
 
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.nullable
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 /** Something Aadhi wants to do. It only happens after the user confirms it on screen. */
 @Serializable
@@ -22,6 +31,19 @@ sealed class Proposal {
     ) : Proposal()
 }
 
+/** A platform newer than this app can propose things the app doesn't know. The answer is then shown without them. */
+@OptIn(ExperimentalSerializationApi::class)
+internal object KnownProposal : KSerializer<Proposal?> {
+    private val known = setOf("memory", "reminder", "action")
+    override val descriptor = Proposal.serializer().descriptor.nullable
+    override fun serialize(encoder: Encoder, value: Proposal?) = encoder.encodeNullableSerializableValue(Proposal.serializer(), value)
+    override fun deserialize(decoder: Decoder): Proposal? {
+        val json = decoder as JsonDecoder
+        val body = json.decodeJsonElement() as? JsonObject ?: return null
+        return if (body["type"]?.jsonPrimitive?.contentOrNull in known) json.json.decodeFromJsonElement(Proposal.serializer(), body) else null
+    }
+}
+
 @Serializable data class Source(val title: String)
 @Serializable data class MemoryItem(val id: String, val text: String)
 
@@ -39,7 +61,7 @@ data class TurnReply(
     @SerialName("reply_text") val replyText: String,
     val language: String = "en-IN",
     val sources: List<Source> = emptyList(),
-    val proposal: Proposal? = null,
+    @Serializable(with = KnownProposal::class) val proposal: Proposal? = null,
 )
 
 @Serializable data class ActionResult(val status: String, val reference: String? = null)

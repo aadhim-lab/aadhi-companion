@@ -41,7 +41,7 @@ enum class VoiceEnd { FINISHED, SIGNED_OUT, REPLACED, LOST }
 data class VoiceReply(
     val text: String,
     val sources: List<Source> = emptyList(),
-    val proposal: Proposal? = null,
+    @Serializable(with = KnownProposal::class) val proposal: Proposal? = null,
     val language: String = "en-IN",
 )
 

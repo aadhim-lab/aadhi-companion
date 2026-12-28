@@ -103,6 +103,22 @@ class AppTest {
         picture("5-phone")
     }
 
+    @Test fun warnsWhenTheBatteryIsLow() {
+        fun battery(percent: Int, plugged: Int) = @Suppress("DEPRECATION") app.sendStickyBroadcast(android.content.Intent(android.content.Intent.ACTION_BATTERY_CHANGED)
+            .putExtra("present", true).putExtra("level", percent).putExtra("scale", 100).putExtra("plugged", plugged))
+        battery(64, 1)
+        assertEquals(Battery(64, true), Battery.read(app))
+        battery(18, 0)
+        assertTrue(Battery.read(app)!!.low)
+        setUp()
+        until("battery warning") {
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+            screen.onAllNodesWithText("My battery is at 18 percent", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        screen.onNodeWithText("Battery 18%").assertIsDisplayed()
+        picture("6-low-battery")
+    }
+
     @Test fun dueReminderNotifiesWhenHidden() {
         app.reminders.add(io.aadhi.core.Proposal.Reminder("Take medicine", "2020-01-01T08:00:00+05:30"))
         app.visible = false

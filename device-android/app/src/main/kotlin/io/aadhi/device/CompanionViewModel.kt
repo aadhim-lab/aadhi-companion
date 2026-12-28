@@ -1,13 +1,19 @@
 package io.aadhi.device
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
+import android.os.SystemClock
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.aadhi.core.BackendException
 import io.aadhi.core.Conversation
 import io.aadhi.core.ConversationState
+import io.aadhi.core.DeviceHealth
 import io.aadhi.core.Greeting
 import io.aadhi.core.HttpBackend
+import io.aadhi.core.LiveVoice
 import io.aadhi.core.MemoryItem
 import io.aadhi.core.Phase
 import io.aadhi.core.PinLock
@@ -20,12 +26,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.time.LocalDateTime
 
 class CompanionViewModel(application: Application) : AndroidViewModel(application) {
     private val app = AadhiApplication.from(application)
     private val ears = Ears(application)
     private val mouth = Mouth(application)
+    private val microphone = Microphone()
+    private val platformVoice = PlatformVoice(microphone, Speaker())
+    private val wakeWord = WakeWordListener(application, microphone) { listen(micPermitted = true) }
+    /** Set while the platform can hear and speak for this device. */
+    @Volatile private var live: LiveVoice? = null
     private var backend = app.backend()
     private var talk = newConversation()
 
@@ -37,12 +49,20 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
     val reminders = MutableStateFlow<List<Reminder>>(emptyList())
     val notice = MutableStateFlow<String?>(null)
     val role = MutableStateFlow<Role?>(null)
+    val listeningForName get() = wakeWord.running
+    val battery = MutableStateFlow(Battery.read(application))
+    private var warnedOfLowBattery = false
+    private val updater = Updater(application)
+    @Volatile private var lastUsedMs = SystemClock.elapsedRealtime()
+    private var updateCheckedMs = -UPDATE_EVERY_MS
     private val micAllowedByPlatform = MutableStateFlow(true)
 
     init {
         app.scheduleNextReminder()
         viewModelScope.launch { while (true) { speakFirst(); delay(5_000) } }
         viewModelScope.launch { while (true) { delay(if (syncDevice()) 60_000L else 15_000L) } }
+        viewModelScope.launch { while (true) { listenForName(); delay(500) } }
+        viewModelScope.launch { while (true) { watchBattery(); delay(10_000) } }
     }
 
     private fun newConversation(): Conversation {
@@ -52,13 +72,31 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
             viewModelScope.launch(Dispatchers.Main) {
                 if (created !== talk) return@launch
                 conversation.value = next
-                if (next.phase == Phase.SPEAKING) mouth.speak(next.reply, next.language) { created.spoken() }
+                if (next.phase == Phase.SPEAKING && !next.spokenByPlatform) speak(next.reply, next.language) { created.spoken() }
             }
         }
         return created
     }
 
     private fun language() = profile.value?.language ?: "en-IN"
+
+    /** The platform's voice is more natural. The device's own voice is used when that is not connected or fails. */
+    private fun speak(text: String, language: String, done: () -> Unit) {
+        hush()
+        val voice = live
+        if (voice == null) mouth.speak(text, language, done)
+        else platformVoice.say(voice, text, done) { mouth.speak(text, language, done) }
+    }
+
+    private fun hush() { ears.stop(); mouth.stop(); platformVoice.stop() }
+
+    /** Aadhi waits for its name only while it is on screen, idle, allowed to hear, and not doing a job for a business. */
+    private fun listenForName() {
+        val wanted = profile.value?.wakeWord == true && app.visible && role.value == null && !micOff.value &&
+            micAllowedByPlatform.value && conversation.value.phase == Phase.IDLE &&
+            app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (wanted) wakeWord.start() else wakeWord.stop()
+    }
 
     fun tapFace(micPermitted: Boolean) {
         when (conversation.value.phase) {
@@ -68,27 +106,37 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun listen(micPermitted: Boolean) {
-        mouth.stop()
+        hush()
+        val voice = live
+        val blocked = when {
+            micOff.value -> "My microphone is off. Turn it on, or type to me."
+            !micAllowedByPlatform.value -> "The microphone has been turned off for this device."
+            !micPermitted -> "I need permission to use the microphone. You can type instead."
+            voice == null && !ears.available -> "This device cannot understand speech yet. You can type instead."
+            else -> null
+        }
+        if (blocked == null && voice != null) {
+            platformVoice.talk(voice, talk) // takes the microphone over from the wake word while it is open
+            wakeWord.stop()
+            return
+        }
+        wakeWord.stop()
         val turn = talk.listen()
         when {
-            micOff.value -> talk.fail(turn, "My microphone is off. Turn it on, or type to me.")
-            !micAllowedByPlatform.value -> talk.fail(turn, "The microphone has been turned off for this device.")
-            !micPermitted -> talk.fail(turn, "I need permission to use the microphone. You can type instead.")
-            !ears.available -> talk.fail(turn, "This device cannot understand speech yet. You can type instead.")
+            blocked != null -> talk.fail(turn, blocked)
             else -> ears.listen(language(), { talk.partial(turn, it) }, { send(it, "voice") }, { talk.fail(turn, it) })
         }
     }
 
     fun send(text: String, input: String = "touch") {
         if (text.isBlank()) return
-        ears.stop()
-        mouth.stop()
+        hush()
         val current = talk
         viewModelScope.launch(Dispatchers.IO) { current.submit(text.trim(), input) }
     }
 
     fun decide(accepted: Boolean) {
-        mouth.stop()
+        hush()
         val current = talk
         viewModelScope.launch(Dispatchers.IO) {
             current.decide(accepted)
@@ -96,14 +144,41 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun cancel() { ears.stop(); mouth.stop(); talk.cancel() }
+    fun cancel() { hush(); talk.cancel() }
 
     /** The microphone never stays on when Aadhi is not on screen. */
-    fun cancelIfListening() { ears.stop(); if (conversation.value.phase == Phase.LISTENING) cancel() }
+    fun cancelIfListening() {
+        ears.stop()
+        wakeWord.stop()
+        if (microphone.inUse || conversation.value.phase == Phase.LISTENING) cancel()
+    }
 
     fun toggleMic() {
         micOff.update { !it }
         if (micOff.value) cancelIfListening()
+    }
+
+    /** Someone touched the screen or is talking. */
+    fun used() { lastUsedMs = SystemClock.elapsedRealtime() }
+    fun unusedForMs() = if (conversation.value.phase == Phase.IDLE) SystemClock.elapsedRealtime() - lastUsedMs else 0L.also { used() }
+
+    private fun watchBattery() {
+        val now = Battery.read(app)
+        battery.value = now
+        if (now?.low != true) warnedOfLowBattery = false
+        // A role page has its own voice, so there the warning is only shown.
+        else if (!warnedOfLowBattery && role.value == null && app.visible) {
+            warnedOfLowBattery = talk.announce("My battery is at ${now.percent} percent. Please connect my charger.")
+        }
+    }
+
+    /** Installing restarts the app, so this waits longer than any form stays open. */
+    private fun updateIfQuiet(platform: HttpBackend) {
+        val now = SystemClock.elapsedRealtime()
+        if (unusedForMs() < QUIET_FOR_UPDATE_MS || now - updateCheckedMs < UPDATE_EVERY_MS) return
+        updateCheckedMs = now
+        try { updater.run(platform, battery.value) { unusedForMs() >= QUIET_FOR_UPDATE_MS } }
+        catch (e: IOException) { Log.e(Updater.TAG, "The update could not be installed", e) }
     }
 
     private fun speakFirst() {
@@ -127,8 +202,13 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
         try {
             val config = platform.config()
             micAllowedByPlatform.value = config.micEnabled
-            if (platform === backend) role.value = config.role
-            platform.heartbeat(BuildConfig.VERSION_NAME, config.configVersion)
+            if (platform === backend) {
+                role.value = config.role
+                live = if (config.voice) app.platform()?.let { (url, token) -> live ?: LiveVoice(url, token) } else null
+            }
+            val power = battery.value
+            platform.heartbeat(DeviceHealth(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, power?.percent, power?.charging), config.configVersion)
+            updateIfQuiet(platform)
             true
         } catch (e: BackendException) {
             // A removed device loses its role at once.
@@ -181,6 +261,7 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
         conversation.value = ConversationState()
         demo.value = backend.isDemo
         role.value = null
+        live = null
     }
 
     /** [askForMic] asks Android for the microphone and returns true only when it is already allowed. */
@@ -190,13 +271,18 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
             override val address = url
             override val token = secret
             override val micOff get() = this@CompanionViewModel.micOff.value || !micAllowedByPlatform.value
-            override fun speak(text: String, language: String) = mouth.speak(text, language) {}
-            override fun stopSpeaking() = mouth.stop()
-            override fun leave() { ears.stop(); mouth.stop(); onLeave() }
-            override fun stopListening() = ears.stop()
+            override fun speak(text: String, language: String) = this@CompanionViewModel.speak(text, language) {}
+            override fun stopSpeaking() = hush()
+            override fun leave() { hush(); onLeave() }
+            override fun stopListening() = hush()
             override fun listen(language: String, heard: (String) -> Unit) {
-                mouth.stop()
-                if (micOff || !ears.available || !askForMic()) heard("") else ears.listen(language, {}, heard) { heard("") }
+                hush()
+                val voice = live
+                when {
+                    micOff || (voice == null && !ears.available) || !askForMic() -> heard("")
+                    voice != null -> platformVoice.hear(voice, heard)
+                    else -> ears.listen(language, {}, heard) { heard("") }
+                }
             }
         }
     }
@@ -210,5 +296,11 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    override fun onCleared() { ears.stop(); mouth.close() }
+    private companion object {
+        /** A platform form clears itself after 15 minutes at most. */
+        const val QUIET_FOR_UPDATE_MS = 16 * 60_000L
+        const val UPDATE_EVERY_MS = 60 * 60_000L
+    }
+
+    override fun onCleared() { hush(); wakeWord.stop(); mouth.close() }
 }

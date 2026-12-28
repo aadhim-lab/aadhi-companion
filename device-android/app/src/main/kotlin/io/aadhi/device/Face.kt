@@ -3,14 +3,11 @@ package io.aadhi.device
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -28,8 +25,12 @@ import kotlin.random.Random
 /** Aadhi's face, drawn on the device. The mouth moves while speaking but does not match exact sounds yet. */
 @Composable
 fun AadhiFace(phase: Phase, modifier: Modifier = Modifier) {
-    val time by rememberInfiniteTransition(label = "face").animateFloat(0f, 1f,
-        infiniteRepeatable(tween(4_000, easing = LinearEasing), RepeatMode.Restart), label = "time")
+    val clock = remember { Animatable(0f) }
+    // The face is on screen all day, so when idle only the eyes move and the device stays cool.
+    LaunchedEffect(phase == Phase.IDLE) {
+        clock.snapTo(0f)
+        if (phase != Phase.IDLE) clock.animateTo(1f, infiniteRepeatable(tween(4_000, easing = LinearEasing), RepeatMode.Restart))
+    }
     val eyes = remember { Animatable(1f) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -39,6 +40,7 @@ fun AadhiFace(phase: Phase, modifier: Modifier = Modifier) {
         }
     }
     Canvas(modifier) {
+        val time = clock.value
         fun wave(cycles: Int) = sin(time * cycles * 2 * PI).toFloat()
         val radius = size.minDimension * 0.36f
         val middle = Offset(size.width / 2, size.height / 2 + wave(1) * radius * 0.02f)

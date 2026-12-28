@@ -6,6 +6,9 @@ import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 
 /** On a dedicated device, makes Aadhi the home screen and blocks everything else. */
 object Kiosk {
@@ -28,6 +31,11 @@ object Kiosk {
         // The owner agreed to these by setting up a dedicated device, and nobody at a desk could answer the prompts.
         for (permission in listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)) {
             policy.setPermissionGrantState(admin, activity.packageName, permission, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED)
+        }
+        // Large screens show a bar with other apps on it, even though the lock stops them from opening.
+        WindowCompat.getInsetsController(activity.window, activity.window.decorView).run {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
         }
         activity.startLockTask()
     }

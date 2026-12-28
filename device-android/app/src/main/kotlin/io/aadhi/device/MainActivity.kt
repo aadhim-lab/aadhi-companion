@@ -10,8 +10,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<CompanionViewModel> {
@@ -26,6 +29,21 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent { AadhiScreens(model, onTalk = ::talk, onAllowReminders = ::allowReminders, askForMic = ::askForMic) }
+        lifecycleScope.launch { while (true) { delay(1_000); dimWhenUnused() } }
+    }
+
+    override fun onUserInteraction() { model.used(); brighten() }
+
+    /** The screen uses most of the battery, so it dims when nobody has used Aadhi for two minutes. */
+    private fun dimWhenUnused() {
+        val battery = model.battery.value
+        if (battery != null && !battery.charging && model.unusedForMs() > 120_000) brightness(0.1f) else brighten()
+    }
+
+    private fun brighten() = brightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
+
+    private fun brightness(value: Float) {
+        if (window.attributes.screenBrightness != value) window.attributes = window.attributes.apply { screenBrightness = value }
     }
 
     private fun granted(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED

@@ -62,7 +62,7 @@ fun AadhiScreens(model: CompanionViewModel, onTalk: () -> Unit, onAllowReminders
                 val host = remember(role?.id) { if (role == null) null else model.roleHost(askForMic) { page = Page.LOCK } }
                 if (current == null) SetupPage(model::finishSetup)
                 else when (page) {
-                    Page.TALK -> if (host != null) RolePage(host) else TalkPage(model, current, onTalk, onAllowReminders) { model.cancel(); page = Page.LOCK }
+                    Page.TALK -> if (host != null) RoleScreen(model, host) else TalkPage(model, current, onTalk, onAllowReminders) { model.cancel(); page = Page.LOCK }
                     Page.LOCK -> LockPage(model, { page = Page.SETTINGS }) { page = Page.TALK }
                     Page.SETTINGS -> SettingsPage(model, current) { page = Page.TALK }
                 }
@@ -101,12 +101,16 @@ private fun TalkPage(model: CompanionViewModel, profile: Profile, onTalk: () -> 
     val state by model.conversation.collectAsStateWithLifecycle()
     val demo by model.demo.collectAsStateWithLifecycle()
     val micOff by model.micOff.collectAsStateWithLifecycle()
+    val battery by model.battery.collectAsStateWithLifecycle()
+    val listening by model.listeningForName.collectAsStateWithLifecycle()
     var typed by rememberSaveable { mutableStateOf("") }
     val send = { if (typed.isNotBlank()) { model.send(typed); typed = "" } }
 
     Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 24.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(if (demo) "Demo, not linked to the Aadhi platform" else "Aadhi", Modifier.weight(1f), color = Palette.quiet, fontSize = 14.sp)
+            battery?.let { Text(if (it.charging) "Charging ${it.percent}%" else "Battery ${it.percent}%",
+                Modifier.padding(end = 12.dp), color = if (it.low) Palette.amber else Palette.quiet, fontSize = 14.sp) }
             TextButton(model::toggleMic) { Text(if (micOff) "Microphone is off" else "Turn mic off") }
             TextButton(onSettings) { Text("Settings") }
         }
@@ -116,8 +120,8 @@ private fun TalkPage(model: CompanionViewModel, profile: Profile, onTalk: () -> 
             Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
             if (state.heard.isNotBlank()) Text("You: ${state.heard}", color = Palette.quiet, textAlign = TextAlign.Center)
             Text(when (state.phase) {
-                Phase.IDLE -> state.reply.ifEmpty { "Tap my face and speak, ${profile.name}" }
-                Phase.LISTENING -> "Listening. Tap to stop."
+                Phase.IDLE -> state.reply.ifEmpty { if (listening) "Say \"Hey Aadhi\", or tap my face, ${profile.name}" else "Tap my face and speak, ${profile.name}" }
+                Phase.LISTENING -> if (state.heard.isBlank() && state.reply.isNotBlank()) state.reply else "Listening. Tap to stop."
                 Phase.THINKING -> "One moment"
                 else -> state.reply
             }, fontSize = 24.sp, lineHeight = 32.sp, textAlign = TextAlign.Center)
@@ -131,6 +135,19 @@ private fun TalkPage(model: CompanionViewModel, profile: Profile, onTalk: () -> 
             Spacer(Modifier.width(12.dp))
             Button(send, enabled = typed.isNotBlank()) { Text("Send") }
         }
+    }
+}
+
+/** The platform's page fills the screen, except when staff need to charge the device. */
+@Composable
+private fun RoleScreen(model: CompanionViewModel, host: RoleHost) {
+    val battery by model.battery.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxSize()) {
+        battery?.takeIf { it.low }?.let {
+            Text("Battery ${it.percent}%. Staff: please connect the charger.", Modifier.fillMaxWidth().background(Palette.amber).padding(8.dp),
+                color = Palette.night, textAlign = TextAlign.Center)
+        }
+        Box(Modifier.weight(1f)) { RolePage(host) }
     }
 }
 
@@ -214,6 +231,13 @@ private fun SettingsPage(model: CompanionViewModel, profile: Profile, onBack: ()
         TimeRow("Quiet from", profile.quietStart) { model.save(profile.copy(quietStart = it)) }
         TimeRow("Quiet until", profile.quietEnd) { model.save(profile.copy(quietEnd = it)) }
         Text("Your own reminders still sound during quiet hours.", color = Palette.quiet)
+
+        Heading("Hey Aadhi")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Wake me by saying \"Hey Aadhi\"", Modifier.weight(1f))
+            Switch(profile.wakeWord, { model.save(profile.copy(wakeWord = it)) })
+        }
+        Text("I listen for these words on this device only. Nothing is sent until I hear them.", color = Palette.quiet)
 
         Heading("Aadhi platform")
         if (demo) {

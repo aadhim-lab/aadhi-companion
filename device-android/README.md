@@ -6,7 +6,7 @@ Android app for the Aadhi companion device. `core` holds the rules and the platf
 
 ```
 ./gradlew -PcoreOnly :core:test   # rules only, no Android SDK needed
-./gradlew :app:assembleDebug      # needs the Android SDK, platform 35
+./gradlew :app:assembleDebug      # needs the Android SDK, platform 35. Add -Pemulator for an emulator
 ```
 
 ## Try it
@@ -28,10 +28,38 @@ Undoing it needs a factory reset.
 
 When the device is linked and the platform gives it a role, such as hospital reception, the app opens the platform's device page full screen. The page can use only the linked address. It reaches the app through `window.AadhiDevice` for speech, listening and leaving. Leaving needs the staff PIN.
 
+## Voice
+
+Say "Hey Aadhi" or tap the face. The name is recognised on the device, and no sound is sent before that. It can be turned off in Settings, and the microphone button stops it too.
+
+When the platform has natural voice connected, the app opens `/v1/voice`: Aadhi answers while listening, stops when interrupted, and waits 8 seconds for a follow-up question. Otherwise the device's own speech service is used.
+
+## Battery and updates
+
+The battery level is on the home screen, sent to the platform every minute, and announced once when it falls to 20%. On battery, the screen dims after two minutes without use.
+
+A dedicated device looks for a new version on the platform every hour. It installs only after 16 minutes without use, and only while charging or above 50%. The file must match the published size and SHA-256 and be signed with the same key.
+
+Every version must be signed with one key, or devices cannot be updated. Make it once, keep two offline copies, and never put it in this repository or on the server:
+
+```
+keytool -genkeypair -keystore aadhi.jks -alias aadhi -keyalg RSA -keysize 4096 -validity 10000
+AADHI_KEY_FILE=/path/aadhi.jks AADHI_KEY_ALIAS=aadhi AADHI_KEY_PASSWORD=... ./gradlew :app:assembleRelease
+```
+
+A test build from `assembleDebug` uses a different key, so a device that has one must be reset before it can take release versions. Raise `versionCode` in `app/build.gradle.kts` for every release.
+
 ## Limits of this version
 
-- Speech uses the device's own services. A panel without them can only be used by touch and typing for now.
-- No wake word, live platform voice (`/v1/voice`), camera or shared-device mode yet.
+- Tested with automatic tests and a virtual device, not yet on the real hardware. The role page, microphone and sound have not been tried on a real device.
+- "Hey Aadhi" was trained on computer-made English, Hindi and Malayalam voices. On such voices it had not learned from, it heard 90 to 95 in 100 in quiet and 65 to 90 in 100 in noise. It needs recordings of real people from the real microphone.
+- No camera or shared-device mode yet.
 - The mouth moves while speaking but is not matched to exact sounds.
 - The microphone button on screen is a software control, not a hardware mute.
 - The platform token is kept in the app's private storage and is not separately encrypted.
+
+## Third-party parts
+
+- `speech_features.onnx` is Google's speech embedding model (Apache 2.0). It and `spectrogram.onnx` were converted by the openWakeWord project (code Apache 2.0). openWakeWord's own wake word models are not used, because their licence forbids commercial use.
+- `hey_aadhi.onnx` was trained for this project with synthetic speech from Piper voices and with [Speech Commands](https://arxiv.org/abs/1804.03209) recordings (CC BY 4.0).
+- ONNX Runtime (MIT) and OkHttp (Apache 2.0) are used as libraries.

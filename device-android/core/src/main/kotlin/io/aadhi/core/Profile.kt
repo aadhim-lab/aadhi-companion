@@ -19,6 +19,8 @@ data class Profile(
     val quietStart: String = "22:00",
     val quietEnd: String = "07:00",
     val lastGreeting: String? = null,
+    /** Wait for "Hey Aadhi". The listening happens on the device. */
+    val wakeWord: Boolean = true,
 )
 
 class ProfileStore(private val store: Store) {

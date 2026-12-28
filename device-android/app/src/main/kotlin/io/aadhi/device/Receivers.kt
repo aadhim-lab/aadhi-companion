@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.admin.DeviceAdminReceiver
+import android.app.admin.DevicePolicyManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -38,7 +39,12 @@ class ReminderReceiver : BroadcastReceiver() {
 /** Alarms are lost on restart and can be wrong after a clock change, so set the next one again. */
 class RestoreReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action in ACTIONS) AadhiApplication.from(context).scheduleNextReminder()
+        if (intent.action !in ACTIONS) return
+        AadhiApplication.from(context).scheduleNextReminder()
+        // After an update nobody is there to open Aadhi again. Android allows this only for the device's owner app.
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED && context.getSystemService(DevicePolicyManager::class.java).isDeviceOwnerApp(context.packageName)) {
+            context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
     }
 
     private companion object {

@@ -145,6 +145,44 @@ class CoreTest {
         assertNull(AadhiJson.decodeFromString<DeviceConfig>("""{"config_version":3,"role":null}""").role)
     }
 
+    @Test fun reportsHealthAndChecksUpdates() {
+        val app = ByteArray(200_000) { it.toByte() }
+        val real = java.security.MessageDigest.getInstance("SHA-256").digest(app).joinToString("") { "%02x".format(it) }
+        var published = """{"update":{"version_code":7,"version_name":"0.7","size":${app.size},"sha256":"$real"}}"""
+        var health = ""
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { x ->
+            val body = x.requestBody.readBytes().decodeToString()
+            val answer = when (x.requestURI.path) {
+                "/v1/devices/me/update" -> published.toByteArray()
+                "/v1/devices/me/update/file" -> app
+                else -> "{}".toByteArray().also { health = body }
+            }
+            x.sendResponseHeaders(200, answer.size.toLong()); x.responseBody.use { it.write(answer) }
+        }
+        server.start()
+        val file = Files.createTempFile("aadhi", ".apk").toFile()
+        try {
+            val platform = HttpBackend("http://127.0.0.1:${server.address.port}", DeviceCredentials("d1", "secret"))
+            platform.heartbeat(DeviceHealth("0.6", 6, 18, false), 3)
+            assertEquals("""{"app_version":"0.6","config_version":3,"version_code":6,"battery_percent":18,"charging":false}""", health)
+            platform.heartbeat(DeviceHealth("0.6", 6, null, null), 3)
+            assertEquals("""{"app_version":"0.6","config_version":3,"version_code":6}""", health)
+
+            assertNull(platform.update(7), "the same version is not an update")
+            val release = assertNotNull(platform.update(6))
+            platform.download(release, file)
+            assertContentEquals(app, file.readBytes())
+            for (wrong in listOf(release.copy(sha256 = "0".repeat(64)), release.copy(size = release.size - 1), release.copy(size = release.size + 1), release.copy(size = 0))) {
+                file.writeText("old")
+                assertFailsWith<BackendException> { platform.download(wrong, file) }
+                assertTrue(wrong.size == 0L || !file.exists(), "a bad download is not kept")
+            }
+            published = """{"update":null}"""
+            assertNull(platform.update(6))
+        } finally { server.stop(0); file.delete() }
+    }
+
     @Test fun refusesUnencryptedPlatform() {
         assertFailsWith<IllegalArgumentException> { HttpBackend("http://example.com", DeviceCredentials("d", "t")) }
     }
@@ -154,7 +192,7 @@ class CoreTest {
         val url = System.getenv("AADHI_URL") ?: return
         val backend = HttpBackend(url, HttpBackend.register(url, System.getenv("AADHI_CODE"), "bench", "0.1"))
         val config = backend.config()
-        backend.heartbeat("0.1", config.configVersion)
+        backend.heartbeat(DeviceHealth("0.1", 1, 80, true), config.configVersion)
         val talk = talk(backend)
         talk.submit("Remember that I like filter coffee", "touch")
         assertIs<Proposal.Memory>(talk.state.proposal, talk.state.toString())

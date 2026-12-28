@@ -108,3 +108,5 @@ body{display:flex;flex-direction:column}#app{flex:1;min-height:0;overflow:auto}
 #alarms{order:-1;display:grid;gap:1px}
 .alarm{display:flex;gap:16px;align-items:center;justify-content:center;padding:14px 20px;background:#b3243c;color:#fff}.alarm p{font-size:.9375rem}
 .alarm button{flex:none;background:#fff;color:#8f1a2f;border-color:#fff}
+
+.test-site{margin:0;order:-2;padding:6px 16px;text-align:center;font-size:.875rem;font-weight:600;background:#ffd666;color:#3d2c00}

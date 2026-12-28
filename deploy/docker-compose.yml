@@ -1,0 +1,44 @@
+# Runs one pinned version of Aadhi. Nothing is built here: the first start downloads that version.
+services:
+  web:
+    image: python:3.13-slim
+    restart: unless-stopped
+    environment:
+      AADHI_COMMIT: ${AADHI_COMMIT:?}
+      AADHI_SIGNUP_CODE: ${AADHI_SIGNUP_CODE:?}
+      AADHI_TEST_SITE: ${AADHI_TEST_SITE:-1}
+      AADHI_DB_PATH: /data/aadhi.db
+      AADHI_SPEECH_API_KEY: ${AADHI_SPEECH_API_KEY:-}
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    command:
+      - sh
+      - -ec
+      - |
+        mkdir -p /app && cd /app
+        if [ ! -f "$$AADHI_COMMIT/.ready" ]; then
+          rm -rf "$$AADHI_COMMIT" && mkdir "$$AADHI_COMMIT"
+          python -c "import io,os,tarfile,urllib.request as u; c=os.environ['AADHI_COMMIT']; tarfile.open(fileobj=io.BytesIO(u.urlopen('https://codeload.github.com/aadhim-lab/aadhi-companion/tar.gz/'+c).read())).extractall(c,filter='data')"
+          python -m venv "$$AADHI_COMMIT/venv"
+          "$$AADHI_COMMIT/venv/bin/pip" install -q -r "$$AADHI_COMMIT"/aadhi-companion-*/requirements.txt
+          touch "$$AADHI_COMMIT/.ready"
+        fi
+        cd "$$AADHI_COMMIT"/aadhi-companion-*
+        exec ../venv/bin/uvicorn services.companion.main:app --host 0.0.0.0 --port 8001
+    volumes: [app:/app, data:/data]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8001/v1/health', timeout=3)"]
+      interval: 30s
+      start_period: 180s
+    mem_limit: 1g
+    cpus: 1.0
+    security_opt: ["no-new-privileges:true"]
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${AADHI_HOST:?} --to web:8001
+    ports: ["80:80", "443:443"]
+    volumes: [caddy:/data]
+    mem_limit: 256m
+    cpus: 0.5
+    security_opt: ["no-new-privileges:true"]
+volumes: {app: {}, data: {}, caddy: {}}

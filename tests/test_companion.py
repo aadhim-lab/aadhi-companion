@@ -43,6 +43,15 @@ class CompanionTests(unittest.TestCase):
 
     # accounts
 
+    def test_sign_up_can_need_an_access_code(self):
+        self.assertEqual(self.call("GET", "/v1/site"), {"test": False, "signup_code": False})
+        with patch.dict("os.environ", {"AADHI_SIGNUP_CODE": "made-up-code", "AADHI_TEST_SITE": "1"}):
+            self.assertEqual(self.call("GET", "/v1/site"), {"test": True, "signup_code": True})
+            for wrong in ({}, {"signup_code": "guess"}):
+                self.call("POST", "/v1/account", expect=403, email="n@example.test", password="long-test-password", **wrong)
+            self.call("POST", "/v1/account", expect=201, email="n@example.test", password="long-test-password", signup_code="made-up-code")
+            self.call("POST", "/v1/login", email="n@example.test", password="long-test-password")
+
     def test_sign_in_and_tokens_are_separate_from_workspace(self):
         token = self.join("a@example.test")
         self.call("POST", "/v1/account", expect=409, email="a@example.test", password=PASSWORD)

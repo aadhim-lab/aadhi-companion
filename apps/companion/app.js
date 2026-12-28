@@ -1,4 +1,4 @@
-import { h, icon, face, toast, setToast } from "/kit.js";
+import { h, icon, face, toast, setToast, testBanner } from "/kit.js";
 import { rolesView } from "/roles.js";
 import { desksView, teamSection, watchAlerts } from "/records.js";
 
@@ -55,7 +55,7 @@ function frame(...kids) {
   app.replaceChildren(h("div", { class: "door" }, h("div", { class: "stage" }, face()), h("main", {}, h("img", { class: "logo", src: "/aadhi-wordmark.webp", alt: "Aadhi" }), ...kids)));
 }
 function door(create = false, org = false) {
-  const submit = act(async (f) => { keep((await api("POST", create ? "/account" : "/login", { email: f.email, password: f.password, ...(create && org && { organisation: f.organisation }) })).token); await open(); });
+  const submit = act(async (f) => { keep((await api("POST", create ? "/account" : "/login", { email: f.email, password: f.password, ...(create && { signup_code: f.signup_code || "" }), ...(create && org && { organisation: f.organisation }) })).token); await open(); });
   frame(
     h("div", { class: "stack tight" }, h("h1", {}, create ? "Meet your companion" : "Welcome back"),
       h("p", { class: "note" }, "One Aadhi for learning, health, work and everyday life. It asks before it remembers or sends anything.")),
@@ -63,6 +63,7 @@ function door(create = false, org = false) {
       create && org && h("label", {}, "Organisation name", h("input", { name: "organisation", required: true, maxlength: 120, autocomplete: "organization" })),
       h("label", {}, "Email", h("input", { name: "email", type: "email", required: true, autocomplete: "username" })),
       h("label", {}, "Password", h("input", { name: "password", type: "password", required: true, minlength: create ? 12 : 1, autocomplete: create ? "new-password" : "current-password" }), create && h("small", {}, "At least 12 characters")),
+      create && s.site?.signup_code && h("label", {}, "Access code", h("input", { name: "signup_code", required: true, maxlength: 80, autocomplete: "off" }), h("small", {}, "Ask the person who told you about Aadhi.")),
       h("button", { class: "main" }, create ? "Create account" : "Sign in")),
     h("div", { class: "stack tight" },
       h("button", { class: "plain", onclick: () => door(!create) }, create ? "I already have an account" : "Create an account"),
@@ -312,5 +313,7 @@ setInterval(async () => {
 addEventListener("click", () => { if (s.me?.space.kind === "organisation" && window.Notification?.permission === "default") Notification.requestPermission(); });
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+s.site = await fetch("/v1/site").then((r) => r.json()).catch(() => null);
+if (s.site?.test) testBanner();
 if (s.token) open().catch((err) => { if (s.token) { frame(h("p", {}, err.message), h("button", { class: "main", onclick: () => location.reload() }, "Try again")); } });
 else door(true);

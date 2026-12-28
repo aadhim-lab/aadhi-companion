@@ -68,3 +68,5 @@ label{display:grid;gap:8px;font-weight:600}
 @keyframes blink{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.08)}}@keyframes talk{from{transform:scaleY(.3)}to{transform:scaleY(1.1)}}@keyframes look{from{transform:translateX(-7px)}to{transform:translateX(7px)}}
 @media(prefers-reduced-motion:reduce){.eye,.eyes,.mouth-open{animation:none!important}}
 @media(orientation:portrait),(max-width:760px){.desk{grid-template:auto minmax(0,1fr)/1fr}.side{padding:18px}.side .face{width:150px}.side .who{gap:8px}.side h1{font-size:1.3em}.work{align-content:start}.paper{grid-template-columns:minmax(0,1fr)}.map{grid-template-columns:repeat(auto-fill,minmax(48px,1fr))}}
+
+.test-site{margin:0;order:-2;padding:6px 16px;text-align:center;font-size:.875rem;font-weight:600;background:#ffd666;color:#3d2c00}

@@ -26,3 +26,4 @@ export function toast(text) {
   const t = box; t.textContent = text;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.textContent = ""; }, 5000);
 }
+export function testBanner() { document.body.prepend(h("p", { class: "test-site" }, "Test site. Use made-up details only.")); }

@@ -11,6 +11,7 @@ from threading import Lock
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 import json
+import os
 import secrets
 import sqlite3
 import time
@@ -45,6 +46,7 @@ async def headers(request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Robots-Tag"] = "noindex"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
     if not request.url.path.startswith("/docs"):
         response.headers["Content-Security-Policy"] = "default-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
@@ -142,6 +144,12 @@ class SignIn(BaseModel):
 
 class SignUp(SignIn):
     organisation: str | None = Field(default=None, max_length=120)
+    signup_code: str = Field(default="", max_length=80)
+
+@app.get("/v1/site")
+def site():
+    """What the sign-in page and the device page need to know before anyone signs in."""
+    return {"test": os.environ.get("AADHI_TEST_SITE") == "1", "signup_code": bool(os.environ.get("AADHI_SIGNUP_CODE"))}
 
 @app.get("/v1/health")
 def health():
@@ -152,6 +160,11 @@ def health():
 @app.post("/v1/account", status_code=201)
 def sign_up(body: SignUp):
     limit(("signup", body.email.lower()), 5, 300)
+    code = os.environ.get("AADHI_SIGNUP_CODE")
+    if code:
+        limit("signup-code", 30, 600)  # for everyone together, so the code can't be guessed
+        if not secrets.compare_digest(body.signup_code.strip().encode(), code.encode()):
+            raise HTTPException(403, "That access code is not right")
     organisation = (body.organisation or "").strip()
     try:
         made = identity.register(body.email, body.password, organisation or "Personal")

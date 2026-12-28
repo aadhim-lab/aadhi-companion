@@ -88,6 +88,10 @@ A device connects to the WebSocket `/v1/voice` with `Authorization: Bearer <devi
 
 Close code 4401 means the device must be connected again (HTTP 403 if refused before the connection opens). 4409 means the same device opened a newer connection.
 
+## Put it online
+
+`deploy/docker-compose.yml` runs a pinned version of this repository behind Caddy, which gets the certificate itself. Set `AADHI_HOST`, `AADHI_COMMIT` (a full commit hash) and `AADHI_SIGNUP_CODE`. With `AADHI_TEST_SITE=1` every page says that it is a test site.
+
 ## Rules the server enforces
 
 - Nothing is remembered or sent until the user confirms. An approval works once, for five minutes, on the device that asked.

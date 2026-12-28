@@ -1,6 +1,6 @@
 // The screen of an Aadhi device that has a role. Inside the Aadhi app, window.AadhiDevice
 // supplies the token and speech. In a plain browser it asks for a setup code instead.
-import { h, icon, face, toast, setToast } from "/kit.js";
+import { h, icon, face, toast, setToast, testBanner } from "/kit.js";
 
 const app = document.getElementById("app");
 setToast(document.getElementById("toast"));
@@ -278,6 +278,7 @@ function practice(paper) {
   app.replaceChildren(h("div", { class: "exam" }, h("header", {}, h("h2", {}, paper.title), h("button", { onclick: home }, "Stop")), body, foot)); show(0);
 }
 
+fetch("/v1/site").then((r) => r.json()).then((x) => { if (x.test) testBanner(); }).catch(() => {});
 const setup = bridge ? null : localStorage.getItem("aadhi.setup"); if (setup) localStorage.removeItem("aadhi.setup");
 token = bridge ? bridge.token() : sessionStorage.getItem("aadhi.device");
 if (!bridge && setup) { token = null; pair(setup).catch((err) => connect(err.message)); }

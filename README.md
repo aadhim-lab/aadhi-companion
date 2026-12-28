@@ -10,6 +10,7 @@ One Aadhi device does one job for one business. The business chooses the job (it
 | Live voice for devices | `services/companion/voice.py`, `speech.py` |
 | Replies and safety rules | `services/companion/brain.py` |
 | Staff access and emergency alerts | `services/companion/staff.py`, `apps/companion/records.js` |
+| A patient's visit across desks | `services/companion/visits.py`, `apps/companion/visits.js` |
 | App updates for devices | `services/companion/updates.py` |
 | Companion app and setup screens | `apps/companion/` (`app.js`, `roles.js`) |
 | Android app for the device | `device-android/` |
@@ -23,13 +24,14 @@ One Aadhi device does one job for one business. The business chooses the job (it
 3. Register a made-up patient and note the reference number.
 4. Do the same for **Doctor's cabin** and **Hospital pharmacy**, using that number.
 5. See the details under **Records**.
+6. Reload, then add a doctor under **Organisation** (it can be you). That person opens **Visits** and taps **Go on duty**. The next patient who registers goes to them.
 
 ## Run it
 
 ```sh
 python -m pip install -r requirements.txt
 AADHI_DB_PATH=data/aadhi.db uvicorn services.companion.main:app --port 8001
-python -m unittest tests.test_companion tests.test_roles tests.test_voice tests.test_staff tests.test_languages
+python -m unittest tests.test_companion tests.test_roles tests.test_voice tests.test_staff tests.test_languages tests.test_visits
 ```
 
 API reference: `/docs` on the running service.
@@ -41,6 +43,22 @@ Set `AADHI_ASSISTANT_ENABLED=1` and the existing `AADHI_AI_*` values to connect 
 The owner invites people under **Organisation**, and they join with the code under **You**. The owner or an admin then ticks the desks each person may see under **Staff access**. Staff can read those records and mark them done. They cannot download or delete them, or change a desk.
 
 If someone at a device mentions an emergency or a crisis, those staff see and hear an alert within about five seconds, even if the form is never sent. It names the desk, not the person or what they said. It repeats until someone taps **I'm going**. Aadhi must be open on a phone or computer, and the first tap after opening it turns the sound on.
+
+## A patient's visit
+
+1. A patient confirms the form at a device whose role has the reception part. A visit starts and goes to a doctor on duty: first by department, then a doctor who sees everyone, then anyone. The shortest queue wins. With nobody on duty, reception is told and the patient waits for the next doctor who goes on duty.
+2. The doctor opens it under **Visits**, on any phone or computer, with their own sign-in. They see the patient's answers from every desk that used the same reference number, write notes, medicines and advice, check them, and approve.
+3. Only then does the pharmacy get a notice. It can write to the doctor and get an answer, mark the medicines ready, and mark them collected.
+4. The doctor, pharmacy or a manager can print the prescription.
+
+| Who | Sees |
+|---|---|
+| Doctor | Their own patients and those without a doctor |
+| Reception staff | Name, age, gender, phone, doctor and status |
+| Pharmacy staff | Approved prescriptions, with name, age, gender, phone, allergies, advice and messages. Not the notes or the reason for the visit |
+| Owner, admin | Everything, but they cannot approve unless they are listed as a doctor |
+
+Aadhi never fills in a medicine or a dose. The doctor can take a prescription back until the pharmacy marks it ready. Deleting the registration deletes the visit. A desk's part is set under **Rules** in its setup.
 
 ## Device health and updates
 
@@ -132,6 +150,10 @@ The user creates a setup code under You. The device sends it to `POST /v1/device
 
 ## Not done yet
 
+- The doctor types the consultation. Aadhi does not listen to it yet.
+- Printing works from the staff web app, not from the device's own app. A printed prescription still needs the doctor's signature.
+- Aadhi does not check a doctor's registration number, or medicines against allergies.
+- Visit notices reach people only while Aadhi is open.
 - Emergency alerts need Aadhi open on a staff screen. There is no SMS, call or closed-app notification, so they must not replace a hospital's own emergency process.
 - Every release goes to all devices at once.
 - Reminders alert only while the app is open. Closed-app alerts need push notifications.

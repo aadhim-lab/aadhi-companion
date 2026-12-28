@@ -1,11 +1,12 @@
 import { h, icon, face, toast, setToast, testBanner } from "/kit.js";
 import { rolesView } from "/roles.js";
 import { desksView, teamSection, watchAlerts } from "/records.js";
+import { visitsView, doctorsSection, watchNotices, closeVisit } from "/visits.js";
 
 const app = document.getElementById("app");
 setToast(document.getElementById("toast"));
 const KEY = "aadhi.companion.token";
-const s = { token: localStorage.getItem(KEY), me: null, desks: [], view: "talk", domain: null, session: null, log: [], reminders: [], voice: localStorage.getItem("aadhi.voice") !== "off" };
+const s = { token: localStorage.getItem(KEY), me: null, desks: [], view: "talk", domain: null, session: null, log: [], reminders: [], visits: false, voice: localStorage.getItem("aadhi.voice") !== "off" };
 
 // ---------- small helpers ----------
 async function api(method, path, body) {
@@ -37,7 +38,7 @@ const fieldName = (k) => ({ details: "Details", preferred_time: "Preferred time"
 function keep(token) { s.token = token; localStorage.setItem(KEY, token); }
 function leave() {
   hush(); localStorage.removeItem(KEY);
-  Object.assign(s, { token: null, me: null, desks: [], view: "talk", domain: null, session: null, log: [], reminders: [] }); door();
+  Object.assign(s, { token: null, me: null, desks: [], view: "talk", domain: null, session: null, log: [], reminders: [], visits: false }); closeVisit(); document.getElementById("paper")?.remove(); door();
 }
 async function open() {
   s.me = await api("GET", "/me");
@@ -47,8 +48,10 @@ async function open() {
   if (!profile.ready) return setup();
   await loadReminders();
   s.desks = (await api("GET", "/desks")).desks;
+  s.visits = s.me.space.kind === "organisation" && (await api("GET", "/notices")).part;
   if (s.desks.length && !isManager()) s.view = "records";
-  draw(); checkAlerts();
+  if (s.visits && !isManager()) s.view = "visits";
+  draw(); checkAlerts(); checkNotices();
 }
 const isManager = () => s.me.space.role !== "member";
 function frame(...kids) {
@@ -88,11 +91,11 @@ function setup() {
 
 // ---------- shell ----------
 function draw() {
-  const tabs = [["talk", "Talk"], ["you", "You"], ...(!isManager() && s.desks.length ? [["records", "Records"]] : []), ...(isManager() ? [["roles", "Devices"], ["space", s.me.space.kind === "organisation" ? "Organisation" : "Customise"]] : [])];
+  const tabs = [["talk", "Talk"], ["you", "You"], ...(s.visits ? [["visits", "Visits"]] : []), ...(!isManager() && s.desks.length ? [["records", "Records"]] : []), ...(isManager() ? [["roles", "Devices"], ["space", s.me.space.kind === "organisation" ? "Organisation" : "Customise"]] : [])];
   const body = h("div", { class: s.view === "talk" ? "" : "page" });
   app.replaceChildren(h("div", { class: "shell" }, body,
-    h("nav", { class: "tabs", "aria-label": "Main" }, tabs.map(([id, name]) => h("button", { "aria-current": s.view === id && "page", onclick: () => { hush(); s.view = id; draw(); } }, name)))));
-  ({ talk, you, space, records: () => desksView(body, { api, act, current: () => stillOn("records") }), roles: () => rolesView(body, { api, act, languages: s.me.languages, current: () => stillOn("roles") }) })[s.view](body);
+    h("nav", { class: "tabs", "aria-label": "Main" }, tabs.map(([id, name]) => h("button", { "aria-current": s.view === id && "page", onclick: () => { hush(); closeVisit(); s.view = id; draw(); } }, name)))));
+  ({ talk, you, space, visits: () => visitsView(body, { api, act, test: s.site?.test, current: () => stillOn("visits") }), records: () => desksView(body, { api, act, current: () => stillOn("records") }), roles: () => rolesView(body, { api, act, languages: s.me.languages, current: () => stillOn("roles") }) })[s.view](body);
 }
 const area = () => s.me.domains.find((d) => d.id === s.domain);
 
@@ -270,8 +273,8 @@ async function you(body) {
 // ---------- customise / organisation ----------
 async function space(body) {
   const { space: sp, all_domains } = s.me; const org = sp.kind === "organisation";
-  let knowledge, requests, people, desks;
-  try { [{ knowledge }, { requests }, { people }, { desks }] = await Promise.all([api("GET", "/org/knowledge"), org ? api("GET", "/org/requests") : { requests: [] }, api("GET", "/org/team"), api("GET", "/desks")]); }
+  let knowledge, requests, people, desks, doctors;
+  try { [{ knowledge }, { requests }, { people }, { desks }, { doctors }] = await Promise.all([api("GET", "/org/knowledge"), org ? api("GET", "/org/requests") : { requests: [] }, api("GET", "/org/team"), api("GET", "/desks"), api("GET", "/org/doctors")]); }
   catch (err) { return toast(err.message); }
   if (!stillOn("space")) return;
   const invited = h("div", {}); const nameOf = (id) => all_domains.find((d) => d.id === id)?.name;
@@ -280,6 +283,7 @@ async function space(body) {
     org && section("Requests to handle", "What people asked their companion to send you.", list(requests, "No requests yet.", (r) => item(r.title, `${r.email}, ${r.reference}. ${Object.entries(r.fields).map(([k, v]) => `${fieldName(k)}: ${v}`).join(". ")}`,
       r.status === "sent" ? h("button", { onclick: act(async () => { await api("POST", `/org/requests/${r.id}/done`); draw(); }) }, "Mark done") : h("span", { class: "note" }, "Done")))),
     org && teamSection({ api, act }, people, desks),
+    org && s.visits && doctorsSection({ api, act, again: () => space(body) }, people, doctors),
     section("Companion", null, h("form", { onsubmit: act(async (f, form) => {
       const domains = [...form.querySelectorAll("[name=domains]:checked")].map((x) => x.value);
       if (!domains.length) throw new Error("Keep at least one area on.");
@@ -300,6 +304,10 @@ async function space(body) {
 
 // Staff and managers of an organisation are told about emergencies whichever screen they are on.
 const checkAlerts = watchAlerts(document.getElementById("alarms"), { api, act, on: () => s.token && s.me?.space.kind === "organisation" && (isManager() || s.desks.length > 0) });
+const checkNotices = watchNotices(document.getElementById("notices"), { api, act, on: () => s.token && s.me?.profile.ready && s.me.space.kind === "organisation",
+  open: async () => { hush(); s.view = "visits"; draw(); },
+  changed: () => { if (s.view === "visits" && !document.activeElement?.matches("input,textarea,select")) draw(); },
+  part: (now) => { if (now === s.visits) return; s.visits = now; if (!now && s.view === "visits") s.view = "talk"; if (!document.activeElement?.matches("input,textarea,select")) draw(); } });
 // Access and new records change while staff are signed in.
 setInterval(async () => {
   if (!s.me?.profile.ready || isManager() || s.me.space.kind !== "organisation") return;

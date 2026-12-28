@@ -10,6 +10,7 @@
    "language": "en-IN",
    "idle_seconds": 60,
    "retention_days": 30,
+   "visit": "reception",
    "camera": false,
    "tasks": [
     {
@@ -133,6 +134,7 @@
    "language": "en-IN",
    "idle_seconds": 60,
    "retention_days": 30,
+   "visit": "pharmacy",
    "camera": false,
    "tasks": [
     {
@@ -229,6 +231,7 @@
    "language": "en-IN",
    "idle_seconds": 60,
    "retention_days": 30,
+   "visit": "doctor",
    "camera": false,
    "tasks": [
     {

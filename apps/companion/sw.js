@@ -1,6 +1,6 @@
 // Keeps the app shell available offline. API replies are never cached.
-const CACHE = "aadhi-companion-4";
-const SHELL = ["/", "/app.js", "/kit.js", "/roles.js", "/records.js", "/style.css", "/aadhi-wordmark.webp", "/icon-192.png", "/fonts/InterVariable.woff2"];
+const CACHE = "aadhi-companion-5";
+const SHELL = ["/", "/app.js", "/kit.js", "/roles.js", "/records.js", "/visits.js", "/style.css", "/aadhi-wordmark.webp", "/icon-192.png", "/fonts/InterVariable.woff2"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", (e) => {

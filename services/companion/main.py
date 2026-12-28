@@ -21,7 +21,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, Field, field_validator
 from services.core import assistant, identity, storage
-from . import brain, roles, speech, staff, updates, voice
+from . import brain, roles, speech, staff, updates, visits, voice
 from . import language as tongue
 from .store import audit, connection, initialize, load, new_id, now
 
@@ -696,7 +696,8 @@ def finish_request(request_id: str, who=Depends(manager)):
     return Response(status_code=204)
 
 app.include_router(updates.build(client))
-app.include_router(staff.build(account, manager, roles.role_of))
+app.include_router(staff.build(account, manager, roles.role_of, visits.leave))
+app.include_router(visits.build(account, manager, roles.role_of))
 app.include_router(roles.build(client, manager, running, limit))
 voice.build(app, find_client, running, limit, language_of,
             lambda language, who: new_session(NewSession(language=language), who),

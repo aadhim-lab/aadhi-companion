@@ -63,9 +63,9 @@ export function teamSection({ api, act }, people, desks) {
 // ---------- emergency alerts ----------
 let sound = null;
 addEventListener("pointerdown", () => { sound ||= new AudioContext(); sound.resume(); }, { capture: true });
-function chime() {
+export function chime(notes = [[0, 880], [0.25, 660], [0.5, 880]]) {
   if (sound?.state !== "running") return;
-  for (const [at, pitch] of [[0, 880], [0.25, 660], [0.5, 880]]) {
+  for (const [at, pitch] of notes) {
     const tone = sound.createOscillator(), level = sound.createGain(); tone.frequency.value = pitch; level.gain.value = 0.2;
     tone.connect(level).connect(sound.destination); tone.start(sound.currentTime + at); tone.stop(sound.currentTime + at + 0.2);
   }

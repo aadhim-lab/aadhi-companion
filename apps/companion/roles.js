@@ -102,7 +102,8 @@ async function edit(body, kit, id, tab = "setup") {
         h("fieldset", { class: "checks" }, h("legend", {}, "Colour"), Object.entries(ACCENTS).map(([v, name]) => h("label", { class: "check" }, h("input", { type: "radio", name: "accent", value: v, checked: v === role.accent, onchange: () => { role.accent = v; } }), h("span", { class: "dot " + v }), name)))),
       section("What it does", "These become the buttons on the device, in this order.", tasks, h("div", { class: "row" }, Object.keys(KINDS).map((k) => h("button", { type: "button", onclick: () => { if (role.tasks.length >= 8) return toast("A device can have up to 8 tasks."); role.tasks.push({ id: uid("t"), ...fresh[k]() }); draw(); } }, "Add: " + KINDS[k].toLowerCase())))),
       section("Rules", null, field("How should it behave?", bind(role, "guidance", { maxlength: 2000 }, "textarea"), "What it should help with, and what it must refuse. Used once an AI model is connected."),
-        h("div", { class: "two" }, field("Clear the screen after (seconds without touch)", num(role, "idle_seconds", 20, 900)), field("Delete records after (days)", num(role, "retention_days", 1, 3650)))),
+        h("div", { class: "two" }, field("Clear the screen after (seconds without touch)", num(role, "idle_seconds", 20, 900)), field("Delete records after (days)", num(role, "retention_days", 1, 3650))),
+        field("Part in a patient's visit", pick(role, "visit", { "": "None", reception: "Reception: registering starts a visit", doctor: "Doctor", pharmacy: "Pharmacy" }), "Joins this desk with the others under Visits.")),
       h("div", { class: "savebar" }, h("button", { class: "main" }, "Save role"))),
       section("Remove", null, h("div", {}, sure("Delete this role", async () => { await api("DELETE", "/roles/" + id); toast("Deleted"); await back(); }, act))));
   }

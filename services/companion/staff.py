@@ -35,7 +35,7 @@ def raise_alert(db, who, text):
 class Access(BaseModel):
     role_ids: list[Annotated[str, Field(max_length=64)]] = Field(max_length=50)
 
-def build(account, manager, load_role):
+def build(account, manager, load_role, leave):
     api = APIRouter()
 
     @api.get("/v1/org/team")
@@ -72,6 +72,7 @@ def build(account, manager, load_role):
             member(db, who, user_id)
             key = (who["tenant_id"], user_id)
             db.execute("DELETE FROM companion_turns WHERE session_id IN (SELECT id FROM companion_sessions WHERE tenant_id=? AND user_id=?)", key)
+            leave(db, who["tenant_id"], user_id)
             for table in ("companion_sessions", "companion_memories", "companion_reminders", "companion_access", "companion_pairings", "companion_devices", "companion_profiles", "memberships"):
                 db.execute(f"DELETE FROM {table} WHERE tenant_id=? AND user_id=?", key)
             audit(db, who, "person_removed", user_id)

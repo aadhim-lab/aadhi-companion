@@ -207,7 +207,7 @@ function form(task, words = "") {
     try { done = await api("POST", `/entries/${draft.entry_id}/confirm`, { approval_token: draft.approval_token }); }
     catch (err) { if (err.status === 409) draftOf = ""; throw err; }
     stage = "done";
-    screen(w("Thank you"), alertBox(), h("p", {}, w("Your reference number")), h("p", { class: "code" }, done.reference), done.message && h("p", {}, done.message), h("div", {}, h("button", { class: "main", onclick: home }, w("Finish"))));
+    screen(w("Thank you"), alertBox(), h("p", {}, w("Your reference number")), h("p", { class: "code" }, done.reference), done.doctor && h("p", {}, `${w("Your doctor")}: ${done.doctor}`), done.message && h("p", {}, done.message), h("div", {}, h("button", { class: "main", onclick: home }, w("Finish"))));
     done.message ? say(done.message) : sayOwn("Thank you");
   };
   if (!task.consent) return begin();

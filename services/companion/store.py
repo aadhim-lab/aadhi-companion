@@ -34,6 +34,13 @@ CREATE TABLE IF NOT EXISTS companion_audit(id TEXT PRIMARY KEY, tenant_id TEXT N
 CREATE TABLE IF NOT EXISTS companion_access(tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, role_id TEXT NOT NULL, PRIMARY KEY(tenant_id,user_id,role_id));
 CREATE TABLE IF NOT EXISTS companion_alerts(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, role_id TEXT NOT NULL, device_id TEXT NOT NULL, kind TEXT NOT NULL, created_at BIGINT NOT NULL, seen_by TEXT, seen_at BIGINT);
 CREATE INDEX IF NOT EXISTS companion_alerts_open ON companion_alerts(tenant_id,seen_at,created_at);
+CREATE TABLE IF NOT EXISTS companion_doctors(tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, name TEXT NOT NULL, registration TEXT NOT NULL, department TEXT NOT NULL, on_duty INTEGER NOT NULL, PRIMARY KEY(tenant_id,user_id));
+CREATE TABLE IF NOT EXISTS companion_visits(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, entry_id TEXT NOT NULL UNIQUE, reference TEXT NOT NULL, doctor_id TEXT, status TEXT NOT NULL, version INTEGER NOT NULL, body TEXT NOT NULL, created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS companion_visit_messages(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, visit_id TEXT NOT NULL, side TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL, created_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS companion_notices(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, visit_id TEXT NOT NULL, audience TEXT NOT NULL, kind TEXT NOT NULL, created_at BIGINT NOT NULL, seen_by TEXT, seen_at BIGINT);
+CREATE INDEX IF NOT EXISTS companion_visits_open ON companion_visits(tenant_id,created_at);
+CREATE INDEX IF NOT EXISTS companion_visit_messages_visit ON companion_visit_messages(visit_id,created_at);
+CREATE INDEX IF NOT EXISTS companion_notices_open ON companion_notices(tenant_id,seen_at,created_at);
 CREATE TABLE IF NOT EXISTS companion_health(device_id TEXT PRIMARY KEY, version_code INTEGER, battery INTEGER, charging INTEGER, reported_at BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS companion_voice_usage(tenant_id TEXT NOT NULL, day INTEGER NOT NULL, seconds INTEGER NOT NULL, letters INTEGER NOT NULL, PRIMARY KEY(tenant_id,day));
 CREATE INDEX IF NOT EXISTS companion_memories_owner ON companion_memories(tenant_id,user_id);

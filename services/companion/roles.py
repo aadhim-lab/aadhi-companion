@@ -15,7 +15,7 @@ import time
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, model_validator
 from services.core import identity
-from . import brain, staff
+from . import brain, staff, visits
 from . import language as tongue
 from .store import audit, connection, new_id, now
 
@@ -85,6 +85,7 @@ class Role(BaseModel):
     idle_seconds: int = Field(default=60, ge=20, le=900)
     retention_days: int = Field(default=30, ge=1, le=3650)
     camera: bool = False
+    visit: Literal["", "reception", "doctor", "pharmacy"] = ""  # the part this desk has in a patient's visit
     tasks: list[AnyTask] = Field(min_length=1, max_length=8)
 
     @model_validator(mode="after")
@@ -152,7 +153,10 @@ class DeviceRole(BaseModel):
 # ---------- used by the conversation and device routes ----------
 
 def _load(row):
-    return {"languages": [], "translations": {}, **json.loads(row["body"]), "id": row["id"], "version": row["version"]}
+    body = json.loads(row["body"])
+    if "visit" not in body:  # saved before visits existed
+        body["visit"] = next((part for form, part in {"new-patient": "reception", "history": "doctor", "collect": "pharmacy"}.items() if any(t["id"] == form for t in body["tasks"])), "")
+    return {"languages": [], "translations": {}, **body, "id": row["id"], "version": row["version"]}
 
 def role_of(db, tenant, role_id):
     row = db.execute("SELECT * FROM companion_roles WHERE id=? AND tenant_id=?", (role_id, tenant)).fetchone()
@@ -432,12 +436,14 @@ def build(client, manager, running, limit):
             row = db.execute("SELECT * FROM companion_entries WHERE id=? AND device_id=? AND token_hash=? AND status<>'pending'", (entry_id, who["id"], identity.digest(body.approval_token))).fetchone()
             if not row:
                 raise HTTPException(409, "This took too long. Please start again.")
+            role, doctor = device_role(db, who), None
             if done.rowcount:
                 audit(db, who, "entry_confirmed", entry_id)
-            role = device_role(db, who)
+                if role["visit"] == "reception":
+                    doctor = visits.begin(db, who, role, row, reference)
             task = next((t for t in role["tasks"] if t["id"] == row["task_id"]), {})
         # A repeated confirmation, for example after a lost reply, returns the same reference.
-        return {"reference": row["reference"], "message": said(role, task.get("done_message", ""), json.loads(row["body"]).get("language"))}
+        return {"reference": row["reference"], "message": said(role, task.get("done_message", ""), json.loads(row["body"]).get("language")), "doctor": doctor}
 
     @api.delete("/v1/entries/{entry_id}", status_code=204)
     def abandon(entry_id: str, who=Depends(on_role)):
@@ -672,6 +678,7 @@ def build(client, manager, running, limit):
         with connection() as db:
             if not db.execute("DELETE FROM companion_entries WHERE id=? AND role_id=? AND tenant_id=?", (entry_id, role_id, who["tenant_id"])).rowcount:
                 raise HTTPException(404, "Entry not found")
+            visits.forget(db, entry_id)
             audit(db, who, "entry_deleted", entry_id)
         return Response(status_code=204)
 

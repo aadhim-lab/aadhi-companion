@@ -103,3 +103,8 @@ input[type=radio],input[type=checkbox]{width:20px;height:20px;min-height:0;accen
 summary{cursor:pointer;min-height:44px;align-content:center;font-weight:600}
 .ask .pairs{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
 @media(max-width:480px){.tabs button{padding-inline:4px;font-size:.875rem}}
+
+body{display:flex;flex-direction:column}#app{flex:1;min-height:0;overflow:auto}
+#alarms{order:-1;display:grid;gap:1px}
+.alarm{display:flex;gap:16px;align-items:center;justify-content:center;padding:14px 20px;background:#b3243c;color:#fff}.alarm p{font-size:.9375rem}
+.alarm button{flex:none;background:#fff;color:#8f1a2f;border-color:#fff}

@@ -15,7 +15,7 @@ import time
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, model_validator
 from services.core import identity
-from . import brain
+from . import brain, staff
 from .store import audit, connection, new_id, now
 
 PREFIX = "role:"
@@ -283,6 +283,13 @@ def purge(db, role):
 def build(client, manager, running, limit):
     api = APIRouter()
 
+    def reader(role_id: str, who=Depends(client)):
+        """Someone allowed to see the records of this role."""
+        with connection() as db:
+            if who["kind"] != "web" or not staff.may_see(db, who, role_id):
+                raise HTTPException(403, "Ask an owner or admin for access to these records")
+        return who
+
     def on_role(who=Depends(client)):
         if who["kind"] != "device" or not who["role_id"]:
             raise HTTPException(403, "This device has no role")
@@ -309,6 +316,7 @@ def build(client, manager, running, limit):
             if field["type"] == "reference":
                 limit(("reference", who["id"]), 10, 60)  # stops someone guessing numbers
             value, problem = clean(field, body.value, finder(db, who))
+            staff.raise_alert(db, who, body.value)  # now, because they may never finish the form
         return {"value": value, "problem": problem, "alert": alert_for([body.value])}
 
     @api.post("/v1/forms/{task_id}/preview", status_code=201)
@@ -483,8 +491,8 @@ def build(client, manager, running, limit):
             role = role_of(db, who["tenant_id"], role_id)
             content = [dict(r) for r in db.execute("SELECT id,title FROM companion_knowledge WHERE tenant_id=? AND domain=? ORDER BY title,id", (who["tenant_id"], PREFIX + role_id))]
             subjects = {r["subject"]: r["n"] for r in db.execute("SELECT subject,COUNT(*) AS n FROM companion_questions WHERE tenant_id=? AND role_id=? GROUP BY subject ORDER BY subject", (who["tenant_id"], role_id))}
-            devices = [dict(r) for r in db.execute("SELECT id,model,last_seen FROM companion_devices WHERE tenant_id=? AND role_id=? AND kind='device' ORDER BY last_seen DESC", (who["tenant_id"], role_id))]
-        return {"role": role, "content": content, "questions": subjects, "devices": [{**d, "online": d["last_seen"] > now() - 120} for d in devices]}
+            devices = [dict(r) for r in db.execute("SELECT d.id,d.model,d.app_version,d.last_seen,h.battery,h.charging FROM companion_devices d LEFT JOIN companion_health h ON h.device_id=d.id WHERE d.tenant_id=? AND d.role_id=? AND d.kind='device' ORDER BY d.last_seen DESC", (who["tenant_id"], role_id))]
+        return {"role": role, "content": content, "questions": subjects, "devices": [{**d, "charging": None if d["charging"] is None else bool(d["charging"]), "online": d["last_seen"] > now() - 120} for d in devices]}
 
     @api.put("/v1/roles/{role_id}", status_code=204)
     def save_role(role_id: str, body: Role, who=Depends(manager)):
@@ -504,6 +512,8 @@ def build(client, manager, running, limit):
             for table in ("companion_questions", "companion_entries", "companion_attempts", "companion_pairings"):
                 db.execute(f"DELETE FROM {table} WHERE role_id=?", (role_id,))
             db.execute("DELETE FROM companion_knowledge WHERE tenant_id=? AND domain=?", (who["tenant_id"], PREFIX + role_id))
+            for table in ("companion_access", "companion_alerts"):
+                db.execute(f"DELETE FROM {table} WHERE role_id=?", (role_id,))
             db.execute("DELETE FROM companion_roles WHERE id=?", (role_id,))
             audit(db, who, "role_deleted", role_id)
         return Response(status_code=204)
@@ -552,7 +562,7 @@ def build(client, manager, running, limit):
     # Records the role collected
 
     @api.get("/v1/roles/{role_id}/entries")
-    def entries(role_id: str, who=Depends(manager)):
+    def entries(role_id: str, who=Depends(reader)):
         with connection() as db:
             role = role_of(db, who["tenant_id"], role_id)
             purge(db, role)
@@ -568,10 +578,10 @@ def build(client, manager, running, limit):
                     entry["linked"] = {"title": source["title"], "reference": code, "values": json.loads(source["body"])["values"]}
                 out.append(entry)
             audit(db, who, "entries_read", role_id)
-        return {"entries": sorted(out, key=lambda e: not e["urgent"])}
+        return {"entries": sorted(out, key=lambda e: not e["urgent"]), "retention_days": role["retention_days"], "name": role["name"]}
 
     @api.post("/v1/roles/{role_id}/entries/{entry_id}/done", status_code=204)
-    def entry_done(role_id: str, entry_id: str, who=Depends(manager)):
+    def entry_done(role_id: str, entry_id: str, who=Depends(reader)):
         with connection() as db:
             if not db.execute("UPDATE companion_entries SET status='done' WHERE id=? AND role_id=? AND tenant_id=? AND status='new'", (entry_id, role_id, who["tenant_id"])).rowcount:
                 raise HTTPException(404, "Entry not found")
@@ -587,7 +597,7 @@ def build(client, manager, running, limit):
         return Response(status_code=204)
 
     @api.get("/v1/roles/{role_id}/results")
-    def results(role_id: str, who=Depends(manager)):
+    def results(role_id: str, who=Depends(reader)):
         with connection() as db:
             role = role_of(db, who["tenant_id"], role_id)
             settle(db, who["tenant_id"])

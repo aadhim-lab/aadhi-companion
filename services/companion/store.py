@@ -31,6 +31,10 @@ CREATE TABLE IF NOT EXISTS companion_actions(id TEXT PRIMARY KEY, tenant_id TEXT
   title TEXT NOT NULL, fields TEXT NOT NULL, token_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, status TEXT NOT NULL, reference TEXT, created_at BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS companion_knowledge(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, domain TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, created_at BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS companion_audit(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, device_id TEXT NOT NULL, event TEXT NOT NULL, target TEXT NOT NULL, occurred_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS companion_access(tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, role_id TEXT NOT NULL, PRIMARY KEY(tenant_id,user_id,role_id));
+CREATE TABLE IF NOT EXISTS companion_alerts(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, role_id TEXT NOT NULL, device_id TEXT NOT NULL, kind TEXT NOT NULL, created_at BIGINT NOT NULL, seen_by TEXT, seen_at BIGINT);
+CREATE INDEX IF NOT EXISTS companion_alerts_open ON companion_alerts(tenant_id,seen_at,created_at);
+CREATE TABLE IF NOT EXISTS companion_health(device_id TEXT PRIMARY KEY, version_code INTEGER, battery INTEGER, charging INTEGER, reported_at BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS companion_voice_usage(tenant_id TEXT NOT NULL, day INTEGER NOT NULL, seconds INTEGER NOT NULL, letters INTEGER NOT NULL, PRIMARY KEY(tenant_id,day));
 CREATE INDEX IF NOT EXISTS companion_memories_owner ON companion_memories(tenant_id,user_id);
 CREATE INDEX IF NOT EXISTS companion_sessions_owner ON companion_sessions(tenant_id,user_id,created_at);

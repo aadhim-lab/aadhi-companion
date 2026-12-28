@@ -9,7 +9,10 @@ One Aadhi device does one job for one business. The business chooses the job (it
 | Starting roles | `services/companion/templates.json` |
 | Live voice for devices | `services/companion/voice.py`, `speech.py` |
 | Replies and safety rules | `services/companion/brain.py` |
+| Staff access and emergency alerts | `services/companion/staff.py`, `apps/companion/records.js` |
+| App updates for devices | `services/companion/updates.py` |
 | Companion app and setup screens | `apps/companion/` (`app.js`, `roles.js`) |
+| Android app for the device | `device-android/` |
 | Screen shown on a device | `apps/companion/device.html`, `device.js` |
 | Accounts, storage and AI gateway, copied from aadhi-platform | `services/core/` |
 
@@ -26,12 +29,30 @@ One Aadhi device does one job for one business. The business chooses the job (it
 ```sh
 python -m pip install -r requirements.txt
 AADHI_DB_PATH=data/aadhi.db uvicorn services.companion.main:app --port 8001
-python -m unittest tests.test_companion tests.test_roles tests.test_voice
+python -m unittest tests.test_companion tests.test_roles tests.test_voice tests.test_staff
 ```
 
 API reference: `/docs` on the running service.
 
 Set `AADHI_ASSISTANT_ENABLED=1` and the existing `AADHI_AI_*` values to connect a model. Without one, Aadhi quotes approved content, sets reminders, remembers and prepares requests, in English only. Model calls count towards `AADHI_ASSISTANT_DAILY_LIMIT` (100 per organisation per day by default).
+
+## Staff
+
+The owner invites people under **Organisation**, and they join with the code under **You**. The owner or an admin then ticks the desks each person may see under **Staff access**. Staff can read those records and mark them done. They cannot download or delete them, or change a desk.
+
+If someone at a device mentions an emergency or a crisis, those staff see and hear an alert within about five seconds, even if the form is never sent. It names the desk, not the person or what they said. It repeats until someone taps **I'm going**. Aadhi must be open on a phone or computer, and the first tap after opening it turns the sound on.
+
+## Device health and updates
+
+The heartbeat (`POST /v1/devices/me/heartbeat`) may include `version_code`, `battery_percent` and `charging`. They are shown under Devices.
+
+To publish an app update, put the signed APK in a folder on the server, add `release.json`, and set `AADHI_UPDATES_DIR` to the folder. Copy the APK first and change `release.json` last. Never keep the signing key on the server.
+
+```json
+{"file": "aadhi-device-2.apk", "version_code": 2, "version_name": "0.2.0"}
+```
+
+Devices ask `GET /v1/devices/me/update?version_code=N`, then download `/v1/devices/me/update/file`. Both are refused during an exam.
 
 ## Natural voice
 
@@ -90,11 +111,13 @@ The user creates a setup code under You. The device sends it to `POST /v1/device
 
 ## Not done yet
 
+- Emergency alerts need Aadhi open on a staff screen. There is no SMS, call or closed-app notification, so they must not replace a hospital's own emergency process.
+- Every release goes to all devices at once.
 - Reminders alert only while the app is open. Closed-app alerts need push notifications.
 - Voice uses the browser's own speech service, which varies by browser and language.
 - Requests go to the organisation's inbox in Aadhi, not to an outside hospital, school or shop system.
 - No email verification, password reset, per-address rate limiting, billing or parental consent. All are needed before a public launch.
-- Records stay in Aadhi. There is no connection to a hospital system yet, and staff are not alerted; urgent entries are only marked under Records.
+- Records stay in Aadhi. There is no connection to a hospital system yet.
 - Live voice is tested only against a stand-in for the speech service, not with a real account, real speech or measured delays.
 - With natural voice, the sound goes to the speech service. Tell people so in the consent text, and check the service's data terms before using it with patients.
 - The fixed emergency and crisis replies recognise English phrases only.

@@ -20,7 +20,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, Field, field_validator
 from services.core import assistant, identity, storage
-from . import brain, roles, speech, voice
+from . import brain, roles, speech, staff, updates, voice
 from .store import audit, connection, initialize, load, new_id, now
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -291,6 +291,9 @@ class Register(BaseModel):
 class Heartbeat(BaseModel):
     app_version: str = Field(min_length=1, max_length=40)
     config_version: int = Field(ge=0)
+    version_code: int | None = Field(default=None, ge=0, le=2_100_000_000)
+    battery_percent: int | None = Field(default=None, ge=0, le=100)
+    charging: bool | None = None
 
 class DeviceSwitches(BaseModel):
     camera_enabled: bool
@@ -337,6 +340,9 @@ def heartbeat(device_id: str, body: Heartbeat, who=Depends(client)):
     own_device(who, device_id)
     with connection() as db:
         db.execute("UPDATE companion_devices SET last_seen=?,app_version=? WHERE id=?", (now(), body.app_version, who["id"]))
+        if body.version_code is not None or body.battery_percent is not None:
+            db.execute("""INSERT INTO companion_health VALUES (?,?,?,?,?) ON CONFLICT(device_id) DO UPDATE SET version_code=excluded.version_code,
+                          battery=excluded.battery,charging=excluded.charging,reported_at=excluded.reported_at""", (who["id"], body.version_code, body.battery_percent, None if body.charging is None else int(body.charging), now()))
         return {"config_changed": body.config_version != config_version(db, who)}
 
 def language_of(db, who, role=None):
@@ -495,6 +501,8 @@ def turn(session_id: str, body: Turn, who=Depends(client)):
             response = {"turn_id": tid, "language": spoken, "domain": session["domain"], **answer, "proposal": proposal}
             # Crisis, emergency and secret messages are answered but their words are not kept.
             kept = "" if answer["mode"] == "safety" else body.text
+            if answer["mode"] == "safety" and role:
+                staff.raise_alert(db, who, body.text)
             db.execute("UPDATE companion_turns SET user_text=?,response=? WHERE id=?", (kept, json.dumps(response), tid))
             return with_token(db, response)
     except Exception:
@@ -654,6 +662,8 @@ def finish_request(request_id: str, who=Depends(manager)):
         audit(db, who, "request_done", request_id)
     return Response(status_code=204)
 
+app.include_router(updates.build(client))
+app.include_router(staff.build(account, manager, roles.role_of))
 app.include_router(roles.build(client, manager, running, limit))
 voice.build(app, find_client, running, limit, language_of,
             lambda language, who: new_session(NewSession(language=language), who),

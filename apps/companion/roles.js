@@ -1,5 +1,6 @@
 // Setup screens: a business defines what its Aadhi device does, without code.
 import { h, toast } from "/kit.js";
+import { date, item, recordsOf, save, section, sure } from "/records.js";
 
 const LANGUAGES = { "en-IN": "English", "hi-IN": "हिन्दी", "ta-IN": "தமிழ்", "te-IN": "తెలుగు", "kn-IN": "ಕನ್ನಡ", "ml-IN": "മലയാളം", "mr-IN": "मराठी", "bn-IN": "বাংলা", "gu-IN": "ગુજરાતી", "pa-IN": "ਪੰਜਾਬੀ" };
 const TYPES = { text: "Short answer", longtext: "Long answer", choice: "Choose from a list", phone: "Mobile number", number: "Number", date: "Date", reference: "Reference number from another device" };
@@ -16,10 +17,6 @@ const field = (label, input, hint) => h("label", {}, label, input, hint && h("sm
 const bind = (obj, key, props = {}, tag = "input") => h(tag, { value: String(obj[key] ?? ""), ...props, oninput: (e) => { obj[key] = props.type === "number" ? Number(e.target.value) : e.target.value; } });
 const pick = (obj, key, options, after) => h("select", { onchange: (e) => { obj[key] = e.target.value; after?.(); } }, Object.entries(options).map(([v, name]) => h("option", { value: v, selected: v === obj[key] }, name)));
 const tick = (obj, key, label) => h("label", { class: "check" }, h("input", { type: "checkbox", checked: !!obj[key], onchange: (e) => { obj[key] = e.target.checked; } }), label);
-const section = (title, note, ...kids) => h("section", {}, h("div", { class: "stack tight" }, h("h2", {}, title), note && h("p", { class: "note" }, note)), ...kids);
-const item = (main, sub, ...buttons) => h("li", {}, h("div", {}, h("p", {}, main), sub && h("p", { class: "note" }, sub)), h("div", { class: "row" }, buttons));
-const date = (t) => new Date(t * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-const sure = (label, run, act) => h("button", { class: "plain danger", onclick: act(async (_, b) => { if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Tap again to confirm"; return; } await run(); }) }, label);
 
 // ---------- spreadsheet files ----------
 export function readCsv(text) {
@@ -47,13 +44,6 @@ export function toQuestions(text) {
     return { subject: get("subject"), text: get("question"), options, answer, explanation: get("explanation") };
   });
 }
-// A leading =, +, - or @ would run as a formula when the file is opened in a spreadsheet.
-const cellOf = (v) => { const s = typeof v === "number" ? String(v) : String(v ?? "").replace(/^([=+\-@\t\r])/, "'$1"); return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s; };
-function save(name, rows) {
-  const url = URL.createObjectURL(new Blob(["\uFEFF" + rows.map((r) => r.map(cellOf).join(",")).join("\r\n")], { type: "text/csv" }));
-  h("a", { href: url, download: name }).click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 // ---------- list of roles ----------
 export async function rolesView(body, kit) {
   const { api, act } = kit; let data;
@@ -67,6 +57,10 @@ export async function rolesView(body, kit) {
 }
 
 // ---------- one role ----------
+function status(d) {
+  const low = d.battery != null && d.battery <= 20 && !d.charging;
+  return h("span", {}, `${d.online ? "Online" : "Last seen " + date(d.last_seen)}. Version ${d.app_version}.`, d.battery != null && h("span", { class: low && "warn" }, ` Battery ${d.battery}%${d.charging ? ", charging" : low ? ", please charge it" : ""}.`));
+}
 async function edit(body, kit, id, tab = "setup") {
   const { api, act } = kit; const data = await api("GET", "/roles/" + id);
   if (!kit.current()) return;
@@ -127,19 +121,8 @@ async function edit(body, kit, id, tab = "setup") {
     const code = h("div", {}); const pairing = () => api("POST", "/devices/pairings", { role_id: id });
     area.append(section("Try it here", "Opens the device screen in a new tab. Records you make there are real, so use made-up details.", h("div", {}, h("button", { class: "main", onclick: act(async () => { const win = window.open("", "_blank"); const p = await pairing(); localStorage.setItem("aadhi.setup", p.provisioning_token); if (win) win.location = "/device.html"; else location.href = "/device.html"; }) }, "Open device screen"))),
       section("Connect an Aadhi device", "Enter the code on the device. It works once, for 15 minutes.", h("div", {}, h("button", { onclick: act(async () => { code.replaceChildren(h("p", { class: "code" }, (await pairing()).provisioning_token)); }) }, "Create a setup code")), code),
-      section("Connected", null, data.devices.length ? h("ul", { class: "list" }, data.devices.map((d) => item(d.model, `${d.online ? "Online" : "Last seen " + date(d.last_seen)}`, sure("Disconnect", async () => { await api("DELETE", `/roles/${id}/devices/${d.id}`); await again(); }, act)))) : h("p", { class: "empty" }, "No device has this role yet.")));
+      section("Connected", null, data.devices.length ? h("ul", { class: "list" }, data.devices.map((d) => item(d.model, status(d), sure("Disconnect", async () => { await api("DELETE", `/roles/${id}/devices/${d.id}`); await again(); }, act)))) : h("p", { class: "empty" }, "No device has this role yet.")));
   }
 
-  async function records() {
-    const forms = role.tasks.some((t) => t.kind === "form"), exams = role.tasks.some((t) => t.kind === "exam");
-    const [{ entries }, { results }] = await Promise.all([api("GET", `/roles/${id}/entries`), api("GET", `/roles/${id}/results`)]);
-    if (!kit.current()) return;
-    const exportEntries = () => { const labels = [...new Set(entries.flatMap((e) => e.values.map((v) => v.label)))]; save("aadhi-records.csv", [["Reference", "Form", "Time", "Status", ...labels], ...entries.map((e) => [e.reference, e.title, new Date(e.created_at * 1000).toISOString(), e.status, ...labels.map((l) => e.values.find((v) => v.label === l)?.value)])]); };
-    const exportResults = () => save("aadhi-results.csv", [["Name", "Roll number", "Test", "Time", "Marks", "Out of", "Correct", "Wrong", "Skipped"], ...results.map((r) => [r.candidate, r.roll_number, r.title, new Date(r.submitted_at * 1000).toISOString(), r.result.score, r.result.max, r.result.correct, r.result.wrong, r.result.skipped])]);
-    area.append(h("p", { class: "note" }, `Records are deleted after ${role.retention_days} days. Only owners and admins can see them.`));
-    if (forms || entries.length) area.append(section("Details collected", null, entries.length ? h("div", { class: "stack" }, h("div", {}, h("button", { onclick: exportEntries }, "Download as CSV")), entries.map((e) => h("article", { class: "ask" }, e.urgent && h("p", { class: "warn" }, "Urgent: this mentions a possible emergency."), h("div", { class: "row between" }, h("div", {}, h("h3", {}, e.title), h("p", { class: "note" }, `${e.reference}, ${date(e.created_at)}`)), e.status === "new" ? h("button", { onclick: act(async () => { await api("POST", `/roles/${id}/entries/${e.id}/done`); await again(); }) }, "Mark done") : h("span", { class: "note" }, "Done")),
-      h("dl", { class: "pairs" }, e.values.filter((v) => v.value).map((v) => h("div", {}, h("dt", {}, v.label), h("dd", {}, v.value)))), e.linked && h("details", {}, h("summary", {}, `${e.linked.title}, ${e.linked.reference}`), h("dl", { class: "pairs" }, e.linked.values.filter((v) => v.value).map((v) => h("div", {}, h("dt", {}, v.label), h("dd", {}, v.value))))), h("div", {}, sure("Delete", async () => { await api("DELETE", `/roles/${id}/entries/${e.id}`); await again(); }, act))))) : h("p", { class: "empty" }, "Nothing collected yet.")));
-    if (exams || results.length) area.append(section("Test results", null, results.length ? h("div", { class: "stack" }, h("div", {}, h("button", { onclick: exportResults }, "Download as CSV")), h("ul", { class: "list" }, results.map((r) => item(`${r.candidate}, ${r.roll_number}`, `${r.title}: ${r.result.score} of ${r.result.max}. ${r.result.correct} correct, ${r.result.wrong} wrong, ${r.result.skipped} skipped. ${date(r.submitted_at)}`, sure("Delete", async () => { await api("DELETE", `/roles/${id}/results/${r.id}`); await again(); }, act))))) : h("p", { class: "empty" }, "No tests taken yet.")));
-    if (!forms && !exams && !entries.length && !results.length) area.append(h("p", { class: "empty" }, "This role doesn't collect records."));
-  }
+  function records() { return recordsOf(area, kit, id, { manage: true, again }); }
 }

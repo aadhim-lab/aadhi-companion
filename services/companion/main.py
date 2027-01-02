@@ -343,6 +343,86 @@ def register_device(body: Register):
         audit(db, {"tenant_id": row["tenant_id"], "user_id": row["user_id"], "id": device}, "device_registered", body.model)
     return {"device_id": device, "device_token": token}
 
+# A new device shows six digits, like a television. Someone signed in types them here. The digits only
+# point at the device: its token goes to whoever holds the long secret, which never leaves the device.
+CLAIM_SECONDS = 600
+
+class NewClaim(BaseModel):
+    model: str = Field(min_length=1, max_length=80)
+    app_version: str = Field(min_length=1, max_length=40)
+
+class Claim(BaseModel):
+    claim: str = Field(min_length=20, max_length=100)
+
+class ClaimCode(BaseModel):
+    code: str = Field(pattern=r"^\d{6}$")
+
+class Approve(ClaimCode):
+    role_id: str | None = Field(default=None, max_length=64)
+
+def claimed(db, who, code):
+    """The waiting device that shows this code. Guessing is limited for each person and for everyone together."""
+    limit(("claim", who["user_id"]), 10, 600)
+    limit("claim-codes", 200, 600)
+    row = db.execute("SELECT * FROM companion_claims WHERE code_hash=? AND expires_at>? AND user_id IS NULL", (identity.digest(code), now())).fetchone()
+    if not row:
+        raise HTTPException(404, "No device shows that code now. Check the digits, or get a new code on the device.")
+    return row
+
+@app.post("/v1/devices/claims", status_code=201)
+def new_claim(body: NewClaim):
+    limit("new-claims", 60, 600)
+    claim = secrets.token_urlsafe(32)
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("DELETE FROM companion_claims WHERE expires_at<=?", (now(),))
+        while True:
+            code = f"{secrets.randbelow(1_000_000):06d}"
+            if not db.execute("SELECT 1 FROM companion_claims WHERE code_hash=?", (identity.digest(code),)).fetchone():
+                break
+        db.execute("INSERT INTO companion_claims VALUES (?,?,?,?,NULL,NULL,NULL,NULL,?)", (identity.digest(claim), identity.digest(code), body.model, body.app_version, now() + CLAIM_SECONDS))
+    return {"claim": claim, "code": code, "expires_in": CLAIM_SECONDS}
+
+@app.post("/v1/devices/claims/collect")
+def collect_claim(body: Claim):
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT * FROM companion_claims WHERE claim_hash=? AND expires_at>?", (identity.digest(body.claim), now())).fetchone()
+        if not row:
+            raise HTTPException(404, "This code expired. Get a new one.")
+        if not row["user_id"]:
+            return {"status": "waiting"}
+        db.execute("DELETE FROM companion_claims WHERE claim_hash=?", (row["claim_hash"],))
+        # They may have left, lost the role or removed it since they agreed.
+        member = db.execute("SELECT role FROM memberships WHERE tenant_id=? AND user_id=?", (row["tenant_id"], row["user_id"])).fetchone()
+        if not member or row["role_id"] and (member["role"] == "member" or not db.execute("SELECT 1 FROM companion_roles WHERE id=? AND tenant_id=?", (row["role_id"], row["tenant_id"])).fetchone()):
+            return gone()
+        device, token = issue(db, row["tenant_id"], row["user_id"], "device", row["mode"], row["model"], row["app_version"], row["role_id"])
+        audit(db, {"tenant_id": row["tenant_id"], "user_id": row["user_id"], "id": device}, "device_registered", row["model"])
+    return {"status": "ready", "device_id": device, "device_token": token}
+
+def gone():
+    return Response('{"detail":"This code expired. Get a new one."}', status_code=404, media_type="application/json")
+
+@app.post("/v1/devices/claims/look")
+def look_claim(body: ClaimCode, who=Depends(account)):
+    """Which device it is, so that the person can check before they agree."""
+    with connection() as db:
+        row = claimed(db, who, body.code)
+        return {"model": row["model"], "app_version": row["app_version"]}
+
+@app.post("/v1/devices/claims/approve", status_code=204)
+def approve_claim(body: Approve, who=Depends(account)):
+    if body.role_id and who["role"] not in ("owner", "admin"):
+        raise HTTPException(403, "Only an owner or admin can add a shared device")
+    with connection() as db:
+        row = claimed(db, who, body.code)
+        if body.role_id:
+            roles.role_of(db, who["tenant_id"], body.role_id)
+        db.execute("UPDATE companion_claims SET tenant_id=?,user_id=?,mode=?,role_id=? WHERE claim_hash=? AND user_id IS NULL", (who["tenant_id"], who["user_id"], "shared" if body.role_id else "personal", body.role_id, row["claim_hash"]))
+        audit(db, who, "device_claimed", row["model"])
+    return Response(status_code=204)
+
 def own_device(who, device_id):
     """A device may call itself "me", so the role page needs only its token."""
     if device_id not in ("me", who["id"]) or who["kind"] != "device":
@@ -391,8 +471,13 @@ def device_config(device_id: str, who=Depends(client)):
     with connection() as db:
         settings, _ = settings_of(db, who["tenant_id"])
         role = roles.device_role(db, who)
+        cards = [] if role else domain_cards(db, who["tenant_id"], settings)
+        chosen = profile_of(db, who).get("domain")
+        card = next((c for c in cards if c["id"] == chosen), cards[0] if cards else None)
         return {"config_version": config_version(db, who), "companion_name": settings["companion_name"], "language": language_of(db, who, role), "languages": languages_of(role), "voice": speech.enabled(), "assistant": ai.enabled(who["tenant_id"]),
-                "role": roles.for_device(role), "mode": who["mode"], "camera_enabled": bool(who["camera_enabled"]) and (not role or role["camera"]), "mic_enabled": bool(who["mic_enabled"]), "domains": [] if role else domain_cards(db, who["tenant_id"], settings)}
+                "role": roles.for_device(role), "mode": who["mode"], "camera_enabled": bool(who["camera_enabled"]) and (not role or role["camera"]), "mic_enabled": bool(who["mic_enabled"]), "domains": cards,
+                # Examples exist in English only, so a device in another language keeps its own.
+                "suggestions": card["suggestions"][:3] if card and language_of(db, who, role) == "en-IN" else []}
 
 @app.get("/v1/devices")
 def devices(who=Depends(account)):

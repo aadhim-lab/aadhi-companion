@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS companion_audit(id TEXT PRIMARY KEY, tenant_id TEXT N
 CREATE TABLE IF NOT EXISTS companion_access(tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, role_id TEXT NOT NULL, PRIMARY KEY(tenant_id,user_id,role_id));
 CREATE TABLE IF NOT EXISTS companion_alerts(id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, role_id TEXT NOT NULL, device_id TEXT NOT NULL, kind TEXT NOT NULL, created_at BIGINT NOT NULL, seen_by TEXT, seen_at BIGINT);
 CREATE INDEX IF NOT EXISTS companion_alerts_open ON companion_alerts(tenant_id,seen_at,created_at);
+CREATE TABLE IF NOT EXISTS companion_claims(claim_hash TEXT PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE, model TEXT NOT NULL, app_version TEXT NOT NULL, tenant_id TEXT, user_id TEXT, mode TEXT, role_id TEXT, expires_at BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS companion_ai(tenant_id TEXT PRIMARY KEY, service TEXT NOT NULL, secret TEXT NOT NULL, set_by TEXT NOT NULL, set_at BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS companion_hospital(tenant_id TEXT PRIMARY KEY, set_by TEXT NOT NULL, set_at BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS companion_visit_links(visit_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, patient_id TEXT, state TEXT NOT NULL, options TEXT NOT NULL);

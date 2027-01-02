@@ -170,7 +170,9 @@ A device with a role gets no personal memory or reminders. Its screen clears aft
 
 ## Aadhi device
 
-The user creates a setup code under You. The device sends it to `POST /v1/devices/register` and receives its own token. Then it uses `/config`, `/heartbeat`, `/v1/sessions`, `/v1/sessions/{id}/turns`, `/v1/memories` and `/v1/actions/{id}/confirm`.
+A new device asks `POST /v1/devices/claims` for six digits and shows them. Someone signed in types them under **You** (personal) or in a role's **Devices** tab, checks the model and agrees. The device asks `POST /v1/devices/claims/collect` every 3 seconds until it gets its token. The digits last 10 minutes and guessing is limited. `/config` also gives up to three `suggestions` for a personal device's home screen.
+
+The long way: The user creates a setup code under You. The device sends it to `POST /v1/devices/register` and receives its own token. Then it uses `/config`, `/heartbeat`, `/v1/sessions`, `/v1/sessions/{id}/turns`, `/v1/memories` and `/v1/actions/{id}/confirm`.
 
 ## Not done yet
 

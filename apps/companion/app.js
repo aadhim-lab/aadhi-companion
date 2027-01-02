@@ -1,4 +1,4 @@
-import { h, icon, face, toast, setToast, testBanner } from "/kit.js";
+import { h, icon, face, toast, setToast, testBanner, connectDevice } from "/kit.js";
 import { rolesView } from "/roles.js";
 import { desksView, teamSection, watchAlerts } from "/records.js";
 import { visitsView, doctorsSection, hospitalSection, watchNotices, closeVisit, endTalk } from "/visits.js";
@@ -243,7 +243,6 @@ async function you(body) {
   catch (err) { return toast(err.message); }
   if (!stillOn("you")) return;
   const [{ memories }, { requests }, { devices }] = data;
-  const pairing = h("div", {});
   const redo = () => draw();
   body.replaceChildren(h("div", {},
     h("div", { class: "row between" }, h("h1", {}, profile.display_name), h("button", { onclick: act(async () => { await api("POST", "/logout"); leave(); }) }, "Sign out")),
@@ -257,10 +256,7 @@ async function you(body) {
     section("Aadhi devices", "Connect an Aadhi device as your own companion. To give a device a job in your business, use Devices.", list(devices, "No device connected.", (d) => item(d.model, `${d.online ? "Online" : "Offline"}, ${d.mode}. Camera ${d.camera_enabled ? "on" : "off"}.`,
       h("button", { class: "plain", onclick: act(async () => { await api("PATCH", "/devices/" + d.id, { camera_enabled: !d.camera_enabled, mic_enabled: !!d.mic_enabled }); redo(); }) }, d.camera_enabled ? "Turn camera off" : "Turn camera on"),
       h("button", { class: "plain danger", onclick: act(async () => { await api("DELETE", "/devices/" + d.id); redo(); }) }, "Disconnect"))),
-      h("div", { class: "row" }, ["personal"].map((mode) => h("button", { onclick: act(async () => {
-        const p = await api("POST", "/devices/pairings", { mode });
-        pairing.replaceChildren(h("p", { class: "note" }, "Enter this code on the device within 15 minutes. It works once."), h("p", { class: "code" }, p.provisioning_token));
-      }) }, "Connect a device"))), pairing),
+      connectDevice({ api, act, done: () => stillOn("you") && redo() })),
     section("Spaces", "Join a school, clinic or workplace that offers its own companion.",
       s.me.spaces.length > 1 && h("label", {}, "Current space", h("select", { onchange: act(async () => { const id = body.querySelector("#spaces").value; await api("PUT", "/me/space", { tenant_id: id }); s.view = "talk"; await open(); }), id: "spaces" }, s.me.spaces.map((x) => h("option", { value: x.id, selected: x.id === s.me.space.id }, x.name)))),
       h("form", { onsubmit: act(async (f) => { await api("POST", "/me/join", { code: f.code.trim() }); s.view = "talk"; await open(); }) }, h("label", {}, "Invitation code", h("input", { name: "code", required: true, minlength: 20, autocomplete: "off" })), h("div", {}, h("button", {}, "Join")))),

@@ -3,6 +3,7 @@ import hashlib
 import json
 import tempfile
 import unittest
+from services.companion.store import connection
 from pathlib import Path
 from unittest.mock import patch
 from services.companion import staff
@@ -149,6 +150,34 @@ class StaffTests(Base):
             self.call("POST", "/v1/exams/mock-test/start", key, 201, name="Asha", roll_number="1")
             self.assertIsNone(self.call("GET", "/v1/devices/me/update?version_code=1", key)["update"])
             self.call("GET", "/v1/devices/me/update/file", key, 409)
+
+    def test_a_device_connects_with_six_digits(self):
+        owner = self.join("digits@example.test", "Demo Hospital"); role = self.call("POST", "/v1/roles", owner, 201, template="reception")["id"]
+        staff = self.join("digits2@example.test")
+        def fresh():
+            return self.call("POST", "/v1/devices/claims", expect=201, model="Aadhi 10", app_version="1")
+        def collect(claim, expect=200):
+            return self.call("POST", "/v1/devices/claims/collect", expect=expect, claim=claim["claim"])
+        new = fresh()
+        self.assertRegex(new["code"], r"^\d{6}$"); self.assertEqual(collect(new), {"status": "waiting"})
+        self.assertEqual(self.call("POST", "/v1/devices/claims/look", owner, code=new["code"])["model"], "Aadhi 10")
+        self.call("POST", "/v1/devices/claims/approve", staff, 404, code=new["code"], role_id=role)
+        self.call("POST", "/v1/devices/claims/approve", owner, 204, code=new["code"], role_id=role)
+        self.call("POST", "/v1/devices/claims/approve", staff, 404, code=new["code"])  # already taken
+        ready = collect(new)
+        self.assertEqual(self.call("GET", "/v1/devices/me/config", ready["device_token"])["role"]["name"], "Hospital reception")
+        collect(new, 404)
+        mine = fresh(); self.call("POST", "/v1/devices/claims/approve", staff, 204, code=mine["code"])
+        config = self.call("GET", "/v1/devices/me/config", collect(mine)["device_token"])
+        self.assertEqual((config["role"], config["mode"], len(config["suggestions"])), (None, "personal", 3))
+        # a role removed in between connects nothing
+        late = fresh(); self.call("POST", "/v1/devices/claims/approve", owner, 204, code=late["code"], role_id=role)
+        with connection() as db:
+            db.execute("DELETE FROM companion_roles WHERE id=?", (role,))
+        collect(late, 404)
+        # guessing stops
+        codes = [self.http.post("/v1/devices/claims/look", json={"code": f"{n:06d}"}, headers={"Authorization": f"Bearer {staff}"}).status_code for n in range(12)]
+        self.assertEqual(codes[-1], 429)
 
 def load_tests(loader, tests, pattern):
     """Only the tests written here; the shared ones run in their own module."""

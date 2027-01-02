@@ -1,5 +1,5 @@
 // Setup screens: a business defines what its Aadhi device does, without code.
-import { h, toast } from "/kit.js";
+import { h, toast, connectDevice } from "/kit.js";
 import { date, item, recordsOf, save, section, sure } from "/records.js";
 
 const LANGUAGES = { "en-IN": "English", "hi-IN": "हिन्दी", "ta-IN": "தமிழ்", "te-IN": "తెలుగు", "kn-IN": "ಕನ್ನಡ", "ml-IN": "മലയാളം", "mr-IN": "मराठी", "bn-IN": "বাংলা", "gu-IN": "ગુજરાતી", "pa-IN": "ਪੰਜਾਬੀ" };
@@ -134,9 +134,9 @@ async function edit(body, kit, id, tab = "setup") {
   }
 
   function devices() {
-    const code = h("div", {}); const pairing = () => api("POST", "/devices/pairings", { role_id: id });
+    const pairing = () => api("POST", "/devices/pairings", { role_id: id });
     area.append(section("Try it here", "Opens the device screen in a new tab. Records you make there are real, so use made-up details.", h("div", {}, h("button", { class: "main", onclick: act(async () => { const win = window.open("", "_blank"); const p = await pairing(); localStorage.setItem("aadhi.setup", p.provisioning_token); if (win) win.location = "/device.html"; else location.href = "/device.html"; }) }, "Open device screen"))),
-      section("Connect an Aadhi device", "Enter the code on the device. It works once, for 15 minutes.", h("div", {}, h("button", { onclick: act(async () => { code.replaceChildren(h("p", { class: "code" }, (await pairing()).provisioning_token)); }) }, "Create a setup code")), code),
+      section("Connect an Aadhi device", "Turn the device on. It shows 6 digits.", connectDevice({ api, act, role: id, done: () => kit.current() && again() })),
       section("Connected", null, data.devices.length ? h("ul", { class: "list" }, data.devices.map((d) => item(d.model, status(d), sure("Disconnect", async () => { await api("DELETE", `/roles/${id}/devices/${d.id}`); await again(); }, act)))) : h("p", { class: "empty" }, "No device has this role yet.")));
   }
 

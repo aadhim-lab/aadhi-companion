@@ -21,7 +21,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, Field, field_validator
 from services.core import assistant, identity, storage
-from . import ai, brain, compounder, hospital, roles, speech, staff, updates, visits, voice
+from . import ai, brain, compounder, demo, hospital, roles, speech, staff, updates, visits, voice
 from . import language as tongue
 from .store import audit, connection, initialize, load, new_id, now
 
@@ -158,7 +158,8 @@ def site():
 def health():
     with connection() as db:
         db.execute("SELECT id FROM companion_devices WHERE 1=0")
-    return {"status": "ok", "model_enabled": assistant.enabled()}
+        own = db.execute("SELECT COUNT(*) AS n FROM companion_ai").fetchone()["n"] if os.environ.get("AADHI_TEST_SITE") == "1" else 0
+    return {"status": "ok", "model_enabled": assistant.enabled(), **({"own_models": own} if own else {})}
 
 @app.post("/v1/account", status_code=201)
 def sign_up(body: SignUp):
@@ -700,6 +701,7 @@ def finish_request(request_id: str, who=Depends(manager)):
 app.include_router(updates.build(client))
 app.include_router(staff.build(account, manager, roles.role_of, visits.leave))
 app.include_router(ai.build(account, manager))
+app.include_router(demo.build(account, lambda: os.environ.get("AADHI_TEST_SITE") == "1", move, profile_of, save_settings, SETTINGS))
 _visits, _part, _find = visits.build(account, manager, roles.role_of)
 app.include_router(_visits)
 app.include_router(compounder.build(account, manager, _part, _find))

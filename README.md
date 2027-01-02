@@ -11,6 +11,7 @@ One Aadhi device does one job for one business. The business chooses the job (it
 | Replies and safety rules | `services/companion/brain.py` |
 | Staff access and emergency alerts | `services/companion/staff.py`, `apps/companion/records.js` |
 | Link to a hospital's system, the doctor's brief and answers | `services/companion/hospital.py`, `compounder.py`, `services/practice_hospital/` |
+| The demo hospital | `services/companion/demo.py` |
 | The organisation's AI key | `services/companion/ai.py` |
 | A patient's visit across desks | `services/companion/visits.py`, `apps/companion/visits.js` |
 | App updates for devices | `services/companion/updates.py` |
@@ -20,6 +21,10 @@ One Aadhi device does one job for one business. The business chooses the job (it
 | Accounts, storage and AI gateway, copied from aadhi-platform | `services/core/` |
 
 ## Try the hospital
+
+On a test site, sign up and tap **Open the demo hospital**. It makes a hospital of its own with three desks, the practice hospital connected, you as the doctor and two patients waiting. Switch between **Doctor**, **Reception** and **Pharmacy** at the top of **Visits**.
+
+To set one up by hand:
 
 1. Start the service, open it, and choose **Set up for an organisation**.
 2. Open **Devices** and pick **Hospital reception**, then its **Devices** tab and **Open device screen**.
@@ -33,7 +38,7 @@ One Aadhi device does one job for one business. The business chooses the job (it
 ```sh
 python -m pip install -r requirements.txt
 AADHI_DB_PATH=data/aadhi.db uvicorn services.companion.main:app --port 8001
-python -m unittest tests.test_companion tests.test_roles tests.test_voice tests.test_staff tests.test_languages tests.test_visits tests.test_ai tests.test_hospital
+python -m unittest tests.test_companion tests.test_roles tests.test_voice tests.test_staff tests.test_languages tests.test_visits tests.test_ai tests.test_hospital tests.test_demo
 ```
 
 API reference: `/docs` on the running service.
@@ -72,6 +77,7 @@ Aadhi never fills in a medicine or a dose. The doctor can take a prescription ba
 - **From the hospital:** allergies, earlier visits, notes, medicines, reports and stock. Aadhi reads them when someone asks and does not keep them.
 - **Same patient or not:** if the hospital already has the mobile number, reception or the doctor chooses. Aadhi never joins two records by itself.
 - **Brief:** before the doctor sees the patient, Aadhi shows what is on record with dates and sources, and says what is missing. It is read aloud only on request.
+- **Conversation:** under **Visits**, staff talk with Aadhi beside the patient's page. It opens the next patient, answers follow-up questions ("who gave them?", "anything else?"), and writes the doctor's own words into the notes, medicines and advice. If a medicine has no instructions, it asks for them. By voice it keeps listening after each answer until the microphone is tapped or nobody speaks twice. It never approves, sends or marks anything by itself: those need a tap.
 - **Questions:** staff type or speak under **Visits**. Answers are built from the records and set phrases in five languages. A connected AI model only works out what was asked. It gets the question with this patient's name taken out, never a record. Questions about what to give or what is wrong go back to the doctor.
 
 Set `AADHI_HOSPITAL_URL` and `AADHI_HOSPITAL_TOKEN` on the server. An organisation cannot type in an address. A real hospital needs its own address, sign-in, patient numbers and field mapping, agreed with its IT team, and its own connection for each organisation. That is not built yet.
@@ -156,7 +162,7 @@ The hospital starting points come in English, Hindi, Tamil, Telugu and Kannada. 
 
 ## What a role can contain
 
-- **Collect details:** questions with typed answers (text, list, mobile number, date, number, or a reference number from another device), permission text and a closing message.
+- **Collect details:** by touch, typing or a spoken conversation that asks, listens and goes on by itself; questions with typed answers (text, list, mobile number, date, number, or a reference number from another device), permission text and a closing message.
 - **Answer questions:** only from the text under Content.
 - **Practice and timed exams:** from a question bank uploaded as CSV. Answers stay on the server until the exam ends, and Aadhi gives no help during it.
 
@@ -168,7 +174,8 @@ The user creates a setup code under You. The device sends it to `POST /v1/device
 
 ## Not done yet
 
-- The doctor types the consultation. Aadhi does not listen to it yet.
+- The doctor dictates or types notes and medicines. Aadhi does not listen to the talk between doctor and patient.
+- Dictation uses the browser's speech service, which may send the sound to its maker. Medicine names can be misheard, so the doctor checks them on the screen before approving.
 - Printing works from the staff web app, not from the device's own app. A printed prescription still needs the doctor's signature.
 - Aadhi does not check a doctor's registration number, or medicines against allergies.
 - Visit notices reach people only while Aadhi is open.

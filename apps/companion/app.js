@@ -1,7 +1,7 @@
 import { h, icon, face, toast, setToast, testBanner } from "/kit.js";
 import { rolesView } from "/roles.js";
 import { desksView, teamSection, watchAlerts } from "/records.js";
-import { visitsView, doctorsSection, hospitalSection, watchNotices, closeVisit } from "/visits.js";
+import { visitsView, doctorsSection, hospitalSection, watchNotices, closeVisit, endTalk } from "/visits.js";
 
 const app = document.getElementById("app");
 setToast(document.getElementById("toast"));
@@ -38,9 +38,10 @@ const fieldName = (k) => ({ details: "Details", preferred_time: "Preferred time"
 function keep(token) { s.token = token; localStorage.setItem(KEY, token); }
 function leave() {
   hush(); localStorage.removeItem(KEY);
-  Object.assign(s, { token: null, me: null, desks: [], view: "talk", domain: null, session: null, log: [], reminders: [], visits: false }); closeVisit(); document.getElementById("paper")?.remove(); door();
+  Object.assign(s, { token: null, me: null, desks: [], view: "talk", domain: null, session: null, log: [], reminders: [], visits: false }); endTalk(); document.getElementById("paper")?.remove(); door();
 }
 async function open() {
+  endTalk();
   s.me = await api("GET", "/me");
   s.session = null; s.log = [];
   const { profile, domains } = s.me;
@@ -53,6 +54,10 @@ async function open() {
   if (s.visits && !isManager()) s.view = "visits";
   draw(); checkAlerts(); checkNotices();
 }
+const isDemo = () => s.site?.test && s.me.spaces.find((x) => x.id === s.me.space.id)?.name === "Demo Hospital" && s.me.space.role === "owner";
+// A working hospital in one tap, in a space of its own. Only on a test site.
+const openDemo = act(async () => { await api("POST", "/demo"); await open(); s.view = "visits"; draw(); });
+const demoCard = () => s.site?.test && !isDemo() && h("div", { class: "ask demo" }, h("h2", {}, "Try the demo hospital"), h("p", {}, "Two made-up patients are waiting. Be the doctor, then the pharmacist, and talk with Aadhi as you go."), h("div", {}, h("button", { class: "main", onclick: openDemo }, "Open the demo hospital")));
 const isManager = () => s.me.space.role !== "member";
 function frame(...kids) {
   app.replaceChildren(h("div", { class: "door" }, h("div", { class: "stage" }, face()), h("main", {}, h("img", { class: "logo", src: "/aadhi-wordmark.webp", alt: "Aadhi" }), ...kids)));
@@ -86,37 +91,37 @@ function setup() {
       h("label", {}, "What should I call you?", h("input", { name: "display_name", required: true, maxlength: 60, autocomplete: "given-name" })),
       h("label", {}, "Which language do you prefer?", languageSelect(profile.language), languageNote()),
       h("label", {}, "Where should we begin?", domainSelect(profile.domain)),
-      h("button", { class: "main" }, "Start talking")));
+      h("button", { class: "main" }, "Start talking")), ...[demoCard()].filter(Boolean));
 }
 
 // ---------- shell ----------
 function draw() {
   const tabs = [["talk", "Talk"], ["you", "You"], ...(s.visits ? [["visits", "Visits"]] : []), ...(!isManager() && s.desks.length ? [["records", "Records"]] : []), ...(isManager() ? [["roles", "Devices"], ["space", s.me.space.kind === "organisation" ? "Organisation" : "Customise"]] : [])];
-  const body = h("div", { class: s.view === "talk" ? "" : "page" });
+  const body = h("div", { class: s.view === "talk" || s.view === "visits" ? "fill" : "page" });
   app.replaceChildren(h("div", { class: "shell" }, body,
     h("nav", { class: "tabs", "aria-label": "Main" }, tabs.map(([id, name]) => h("button", { "aria-current": s.view === id && "page", onclick: () => { hush(); closeVisit(); s.view = id; draw(); } }, name)))));
-  ({ talk, you, space, visits: () => visitsView(body, { api, act, test: s.site?.test, listen, hush, language: s.me.profile.language, say: (text, language) => { s.voice = true; say(text, language); }, current: () => stillOn("visits") }), records: () => desksView(body, { api, act, current: () => stillOn("records") }), roles: () => rolesView(body, { api, act, languages: s.me.languages, current: () => stillOn("roles") }) })[s.view](body);
+  ({ talk, you, space, visits: () => visitsView(body, { api, act, test: s.site?.test, listen, hush, language: s.me.profile.language, mood, say: (text, language, then) => { s.voice = true; say(text, language, then); }, morePatients: isDemo() && (() => api("POST", "/demo")), current: () => stillOn("visits") }), records: () => desksView(body, { api, act, current: () => stillOn("records") }), roles: () => rolesView(body, { api, act, demoCard, languages: s.me.languages, current: () => stillOn("roles") }) })[s.view](body);
 }
 const area = () => s.me.domains.find((d) => d.id === s.domain);
 
 // ---------- talk ----------
 let recogniser = null;
 function mood(name, text) {
-  const stage = document.querySelector(".talk .stage, .listens"); if (!stage) return;
-  if (stage.matches(".stage")) stage.className = "stage" + (name ? " is-" + name : "");
+  const stage = document.querySelector(".talk .stage, .room .stage"); if (!stage) return;
+  stage.className = "stage" + (name ? " is-" + name : "");
   stage.querySelector(".state").textContent = text || "Tap the microphone or type";
 }
 function hush() { window.speechSynthesis?.cancel(); recogniser?.abort(); recogniser = null; mood(); }
-function say(text, language) {
-  if (!s.voice || !window.speechSynthesis) return mood();
+function say(text, language, then) {
+  if (!s.voice || !window.speechSynthesis) { mood(); return then?.(); }
   speechSynthesis.cancel();
   const voice = speechSynthesis.getVoices().find((v) => v.lang.replace("_", "-") === language) || speechSynthesis.getVoices().find((v) => v.lang.startsWith(language.slice(0, 2)));
-  if (!voice) return mood(); // Without a matching voice the words would be mispronounced.
+  if (!voice) { mood(); toast("This device has no voice for that language, so the answer is only on the screen."); return then?.(); } // Another voice would mispronounce it.
   const u = new SpeechSynthesisUtterance(text); u.lang = language; u.voice = voice;
-  u.onstart = () => mood("speaking", "Speaking"); u.onend = u.onerror = () => mood();
+  u.onstart = () => mood("speaking", "Speaking"); u.onend = () => { mood(); then?.(); }; u.onerror = () => mood();
   speechSynthesis.speak(u);
 }
-function listen(button, done = (text) => send(text, "voice")) {
+function listen(button, done = (text) => send(text, "voice"), silent) {
   if (recogniser) { recogniser.stop(); return; }
   const R = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!R) return toast("This browser can't listen yet. Type instead, or open Aadhi in Chrome.");
@@ -131,8 +136,8 @@ function listen(button, done = (text) => send(text, "voice")) {
   r.onstart = () => { live(true); mood("listening", "Listening"); };
   r.onresult = (e) => { heard = [...e.results].map((x) => x[0].transcript).join(" "); mood("listening", heard); };
   r.onerror = (e) => { if (e.error !== "aborted") toast(e.error === "not-allowed" ? "Microphone access is blocked. Allow it in your browser settings." : "I didn't catch that. Please try again."); };
-  r.onend = () => { live(false); const mine = recogniser === r; if (mine) { recogniser = null; mood(); } if (mine && heard.trim()) done(heard.trim()); };
-  r.start();
+  r.onend = () => { live(false); const mine = recogniser === r; if (mine) { recogniser = null; mood(); } if (mine) heard.trim() ? done(heard.trim()) : silent?.(); };
+  r.start(); return true;
 }
 function talk(body) {
   const input = h("input", { "aria-label": "Message", placeholder: "Ask or tell Aadhi", maxlength: 2000, autocomplete: "off", enterkeyhint: "send" });
@@ -151,7 +156,7 @@ function drawLog() {
   const log = document.getElementById("log"); if (!log) return;
   const hour = new Date().getHours();
   const hello = `Good ${hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening"}, ${s.me.profile.display_name}. ${area().hello}`;
-  log.replaceChildren(...dueNow().map(dueCard), h("div", { class: "hers" }, h("p", {}, hello)),
+  log.replaceChildren(...dueNow().map(dueCard), h("div", { class: "hers" }, h("p", {}, hello)), ...[!s.log.length && demoCard()].filter(Boolean),
     ...(s.log.length ? s.log.map((m) => m.el) : [h("div", { class: "tries" }, area().suggestions.map((t) => h("button", { onclick: () => send(t, "touch") }, t)))]));
   log.scrollTop = s.log.length ? log.scrollHeight : 0;
 }

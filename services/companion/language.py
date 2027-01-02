@@ -137,6 +137,23 @@ STOP = set(fold("""है हैं हो था का के की को �
     ఎక్కడ ఎప్పుడు ఏమిటి ఏంటి ఎలా ఎవరు నేను నాకు నా ఇది అది ఉంది ఉన్నాయి ఉంటుంది దయచేసి చెప్పండి కావాలి మరియు ఎంత ఎన్ని
     ಎಲ್ಲಿ ಯಾವಾಗ ಏನು ಹೇಗೆ ಯಾರು ನಾನು ನನಗೆ ನನ್ನ ಇದು ಅದು ಇದೆ ಇವೆ ದಯವಿಟ್ಟು ಹೇಳಿ ಬೇಕು ಮತ್ತು ಎಷ್ಟು""").split())
 
+MONTHS = [fold(row).split() for row in (
+    "january february march april may june july august september october november december",
+    "जनवरी फरवरी मार्च अप्रैल मई जून जुलाई अगस्त सितंबर अक्टूबर नवंबर दिसंबर",
+    "ஜனவரி பிப்ரவரி மார்ச் ஏப்ரல் மே ஜூன் ஜூலை ஆகஸ்ட் செப்டம்பர் அக்டோபர் நவம்பர் டிசம்பர்",
+    "జనవరి ఫిబ్రవరి మార్చి ఏప్రిల్ మే జూన్ జూలై ఆగస్టు సెప్టెంబర్ అక్టోబర్ నవంబర్ డిసెంబర్",
+    "ಜನವರಿ ಫೆಬ್ರವರಿ ಮಾರ್ಚ್ ಏಪ್ರಿಲ್ ಮೇ ಜೂನ್ ಜುಲೈ ಆಗಸ್ಟ್ ಸೆಪ್ಟೆಂಬರ್ ಅಕ್ಟೋಬರ್ ನವೆಂಬರ್ ಡಿಸೆಂಬರ್")]
+LEAD = re.compile(fold(r"^(my name is|(the )?patient.?s name is|his name is|her name is|name is|i am|i.?m|it is|it.?s|मेरा नाम|நான்|என் பெயர்|என்னுடைய பெயர்|నా పేరు|ನನ್ನ ಹೆಸರು)\s+"), re.I)
+
+def spoken_date(text):
+    """A date as people say it: "12 March 1980", "March 12th, 1980", "12 3 1980". Day comes before month, as in India."""
+    text = plain_digits(fold(text)).lower()
+    numbers = [int(n) for n in re.findall(r"\d+", text)]
+    month = next((i + 1 for row in MONTHS for i, name in enumerate(row) if re.search(rf"(?<!\w){re.escape(name[:3] if name.isascii() else name)}", text)), None)
+    if month and len(numbers) == 2:
+        numbers.insert(1, month)
+    return f"{numbers[0]}/{numbers[1]}/{numbers[2]}" if len(numbers) == 3 and numbers[2] > 1000 else text
+
 def alike(a, b):
     """The same word, allowing for the endings that Indian languages add to it."""
     if a == b:

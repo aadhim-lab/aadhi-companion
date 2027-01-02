@@ -51,7 +51,7 @@ export async function rolesView(body, kit) {
   if (!kit.current()) return;
   body.replaceChildren(h("div", {},
     h("div", { class: "stack tight" }, h("h1", {}, "What should your device do?"), h("p", { class: "note" }, "Give each Aadhi device one job. It does only that job, and you can change it at any time.")),
-    data.roles.length > 0 && section("Your roles", null, h("ul", { class: "list" }, data.roles.map((r) => item(r.name, `${r.tasks.join(", ")}. ${r.devices} device${r.devices === 1 ? "" : "s"}`, h("button", { onclick: act(() => edit(body, kit, r.id)) }, "Open"))))),
+    kit.demoCard?.(), data.roles.length > 0 && section("Your roles", null, h("ul", { class: "list" }, data.roles.map((r) => item(r.name, `${r.tasks.join(", ")}. ${r.devices} device${r.devices === 1 ? "" : "s"}`, h("button", { onclick: act(() => edit(body, kit, r.id)) }, "Open"))))),
     section(data.roles.length ? "Add another role" : "Choose a starting point", "Each one comes with sample content. Change anything you like.", h("div", { class: "starts" }, data.templates.map((t) => h("button", { onclick: act(async () => { const { id } = await api("POST", "/roles", { template: t.id }); await edit(body, kit, id); }) }, h("strong", {}, t.label), h("span", {}, t.summary)))))));
   body.scrollTop = 0;
 }

@@ -76,7 +76,7 @@ def _give(db, tenant, visit_id, doctor):
 def begin(db, who, role, entry, reference):
     """Called when a patient confirms their details at a reception device. Returns the doctor's name, if one is on duty."""
     values = json.loads(entry["body"])["values"]
-    doctor, visit_id = _choose(db, who["tenant_id"], values), new_id()
+    doctor, visit_id = _choose(db, who["tenant_id"], values), next_id()
     db.execute("INSERT INTO companion_visits VALUES (?,?,?,?,NULL,?,1,?,?,?)", (visit_id, who["tenant_id"], entry["id"], reference, WAITING, json.dumps(EMPTY), now(), now() + role["retention_days"] * DAY))
     _give(db, who["tenant_id"], visit_id, doctor)
     hospital.start(db, who["tenant_id"], visit_id, reference, values)
@@ -126,9 +126,9 @@ def build(account, manager, load_role):
 
     def me(db, who):
         """What this person does in a visit."""
-        desks = {load_role(db, who["tenant_id"], r["id"])["visit"] for r in staff.visible(db, who)}
+        desks = {load_role(db, who["tenant_id"], r["id"])["visit"]: r["id"] for r in staff.visible(db, who)}
         doctor = db.execute("SELECT * FROM companion_doctors WHERE tenant_id=? AND user_id=?", (who["tenant_id"], who["user_id"])).fetchone()
-        return {"doctor": dict(doctor) if doctor else None, "reception": "reception" in desks, "pharmacy": "pharmacy" in desks, "manager": who["role"] in ("owner", "admin")}
+        return {"doctor": dict(doctor) if doctor else None, "reception": "reception" in desks, "pharmacy": "pharmacy" in desks, "manager": who["role"] in ("owner", "admin"), "front_desk": desks.get("reception")}
 
     def parts(mine, who, visit):
         """The parts this person has in one visit. No part means it does not exist for them."""
@@ -356,7 +356,7 @@ def build(account, manager, load_role):
             total = db.execute("SELECT COUNT(*) AS n,COALESCE(SUM(version),0) AS v FROM companion_visits WHERE tenant_id=?", (who["tenant_id"],)).fetchone()
             rows = db.execute("SELECT n.id,n.visit_id,n.audience,n.kind,n.created_at,v.reference FROM companion_notices n JOIN companion_visits v ON v.id=n.visit_id WHERE n.tenant_id=? AND n.seen_at IS NULL ORDER BY n.created_at,n.id", (who["tenant_id"],)).fetchall()
             # The stamp changes with any visit, so an open list knows when to load again.
-            return {"part": bool(audiences), "stamp": f"{total['n']}.{total['v']}", "notices": [{k: r[k] for k in ("id", "visit_id", "kind", "created_at", "reference")} for r in rows if r["audience"] in audiences]}
+            return {"part": bool(audiences), "stamp": f"{total['n']}.{total['v']}", "notices": [{**{k: r[k] for k in ("id", "visit_id", "kind", "created_at", "reference")}, "side": r["audience"].split(":")[0]} for r in rows if r["audience"] in audiences]}
 
     @api.post("/v1/notices/{notice_id}/seen", status_code=204)
     def seen(notice_id: str, who=Depends(account)):

@@ -1,7 +1,7 @@
 // The screen of an Aadhi device that has a role. Inside the Aadhi app, window.AadhiDevice
 // supplies the token and speech. In a plain browser it asks for a setup code instead.
 import { h, icon, face, toast, setToast, testBanner } from "/kit.js";
-import { word } from "/i18n.js";
+import { word, question } from "/i18n.js";
 
 const app = document.getElementById("app");
 setToast(document.getElementById("toast"));
@@ -11,8 +11,8 @@ let token = null, config = null, role = null, stage = "home", stopExam = null, l
 
 const w = (text) => word(text, lang); // Aadhi's own words
 const t = (text) => role?.translations?.[lang]?.[text] ?? text; // the business's words
-const sayOwn = (text) => say(w(text), w(text) === text ? "en-IN" : lang);
-const sayText = (text) => say(t(text), t(text) === text ? config.language : lang);
+const sayOwn = (text, then) => say(w(text), w(text) === text ? "en-IN" : lang, then);
+const sayText = (text, then) => say(t(text), t(text) === text ? config.language : lang, then);
 function choose(code) { lang = code; document.documentElement.lang = code; }
 
 async function api(method, path, body) {
@@ -33,28 +33,32 @@ const act = (fn) => async (e) => {
 };
 
 // ---------- voice ----------
-let quiet = false, hearing = null;
+let quiet = false, hearing = null, talkTimer;
+const canListen = () => !!(bridge?.listen ? !bridge.micOff?.() : window.SpeechRecognition || window.webkitSpeechRecognition);
 function mood(name, text = "") {
   const side = document.querySelector(".side"); if (!side) return;
   side.className = "side" + (name ? " is-" + name : ""); side.querySelector(".state").textContent = text;
 }
 function hush() {
+  over = null; clearTimeout(talkTimer);
   bridge?.stopSpeaking ? bridge.stopSpeaking() : window.speechSynthesis?.cancel();
   hearing?.cancel(); mood();
 }
-let talkTimer;
-function say(text, language = lang) {
-  if (quiet) return;
+// then() runs when the words are over, so that Aadhi does not listen to itself. hush() forgets it.
+let over = null;
+function say(text, language = lang, then = null) {
+  over = then; const done = () => { const next = over; over = null; mood(); next?.(); };
+  if (quiet) return done();
   if (bridge?.speak) {
     bridge.speak(text, language); mood("speaking");
-    clearTimeout(talkTimer); talkTimer = setTimeout(() => mood(), Math.min(20000, 900 + text.length * 65)); return;
+    clearTimeout(talkTimer); talkTimer = setTimeout(done, Math.min(25000, 900 + text.length * (then ? 90 : 65))); window.aadhiSpoken = () => { clearTimeout(talkTimer); done(); }; return;
   }
-  const synth = window.speechSynthesis; if (!synth) return;
+  const synth = window.speechSynthesis; if (!synth) return done();
   synth.cancel();
   const voice = synth.getVoices().find((v) => v.lang.replace("_", "-") === language) || synth.getVoices().find((v) => v.lang.startsWith(language.slice(0, 2)));
-  if (!voice) return;
+  if (!voice) return done();
   const u = new SpeechSynthesisUtterance(text); u.lang = language; u.voice = voice;
-  u.onstart = () => mood("speaking"); u.onend = u.onerror = () => mood(); synth.speak(u);
+  u.onstart = () => mood("speaking"); u.onend = done; u.onerror = () => mood(); synth.speak(u);
 }
 function listen() {
   hush();
@@ -69,7 +73,7 @@ function listen() {
     if (!R) { toast(w("This browser can't listen. Please type.")); return end(""); }
     const r = new R(); let heard = ""; r.lang = lang;
     r.onstart = () => mood("listening", w("Listening")); r.onresult = (e) => { heard = e.results[0][0].transcript; };
-    r.onend = () => end(heard); r.onerror = () => { toast(w("I didn't catch that. Please try again.")); };
+    r.onend = () => end(heard); r.onerror = (e) => { if (e.error !== "aborted" && e.error !== "no-speech") toast(w("I didn't catch that. Please try again.")); };
     hearing = { cancel: () => { r.abort(); end(""); } }; r.start();
   });
 }
@@ -147,7 +151,7 @@ function menu() {
 // ---------- forms ----------
 // With an AI model, one free answer can fill in several questions. words is what they already said in a conversation.
 function form(task, words = "") {
-  stage = "form"; const values = {}; let alert = null, reviewing = false, filled = false;
+  stage = "form"; let talking = false; const values = {}; let alert = null, reviewing = false, filled = false;
   const after = (i) => { let n = i + 1; while (filled && n < task.fields.length && (values[task.fields[n].key] || !task.fields[n].required)) n++; return n; };
   const onward = (i) => { const n = after(i); reviewing || n >= task.fields.length ? check() : ask(n); };
   const fill = async (text) => {
@@ -172,10 +176,11 @@ function form(task, words = "") {
   const alertBox = () => alert && h("p", { class: "alert", role: "alert" }, alert);
   const ask = (i) => {
     const f = task.fields[i]; const problem = h("p", { class: "problem", role: "alert" });
-    const next = async (value) => {
-      const r = await api("POST", `/forms/${task.id}/check`, { key: f.key, value, language: lang });
-      if (r.alert) { alert = r.alert; say(alert, r.alert_language); }
-      if (r.problem) { problem.textContent = w(r.problem); if (!r.alert) sayOwn(r.problem); return; }
+    const next = async (value, spoken = false) => {
+      const r = await api("POST", `/forms/${task.id}/check`, { key: f.key, value, language: lang, spoken });
+      if (stage !== "form") return;
+      if (r.alert) { alert = r.alert; talking = false; say(alert, r.alert_language); }
+      if (r.problem) { problem.textContent = w(r.problem); if (!r.alert) sayOwn(r.problem, spoken && talking ? () => hear() : null); return; }
       values[f.key] = r.value; onward(i);
     };
     let input;
@@ -189,7 +194,19 @@ function form(task, words = "") {
     }
     screen(t(task.title), alertBox(), h("progress", { class: "steps", max: task.fields.length, value: i + 1, "aria-label": `${i + 1} / ${task.fields.length}` }), h("h1", {}, t(f.label)), problem, input,
       (i > 0 || reviewing) && h("div", {}, h("button", { class: "plain", onclick: () => reviewing ? check() : ask(i - 1) }, w("Back"))));
-    sayText(f.label);
+    // In a conversation Aadhi asks, listens, and goes on by itself. After two silences or misses the screen takes over.
+    const asking = (then) => { const natural = question(f.label, lang); natural ? say(natural, lang, then) : sayText(f.label, then); };
+    let misses = 0; const here = document.querySelector(".work");
+    const hear = async () => {
+      if (!talking || !here.isConnected || ++misses > 3) { if (misses > 3) talking = false; return; }
+      const said = await listen(); if (!here.isConnected || !talking) return;
+      if (!said) return misses < 3 ? asking(hear) : undefined;
+      const box = here.querySelector("input,textarea"); if (box && box.type !== "date") box.value = said;
+      const skip = !f.required && [w("Skip"), "skip"].some((x) => x.toLowerCase() === said.toLowerCase().replace(/[.।]$/, ""));
+      try { await next(skip ? "" : said, true); } catch (err) { toast(err.message); }
+    };
+    if (talking) here.append(h("p", { class: "soft" }, w("Just say your answer. You can also use the screen.")));
+    asking(talking ? hear : null);
   };
   // Answers are shown, never read aloud, because others may be nearby.
   const check = () => {
@@ -211,7 +228,8 @@ function form(task, words = "") {
     done.message ? say(done.message) : sayOwn("Thank you");
   };
   if (!task.consent) return begin();
-  screen(t(task.title), h("h1", {}, w("Before we start")), h("p", {}, t(task.consent)), h("div", { class: "row" }, h("button", { class: "main", onclick: act(begin) }, w("I agree")), h("button", { onclick: menu }, w("No, go back"))));
+  screen(t(task.title), h("h1", {}, w("Before we start")), h("p", {}, t(task.consent)), canListen() && h("p", { class: "soft" }, w("If you talk, people nearby may hear you.")),
+    h("div", { class: "row" }, canListen() && h("button", { class: "main", onclick: act(() => { talking = true; return ask(0); }) }, w("I agree, let's talk")), h("button", { class: canListen() ? "" : "main", onclick: act(begin) }, w(canListen() ? "I agree, I'll type" : "I agree")), h("button", { class: "plain", onclick: menu }, w("No, go back"))));
   sayText(task.consent);
 }
 
@@ -219,7 +237,7 @@ function form(task, words = "") {
 function ask(task) {
   stage = "ask"; let session = null, busy = false;
   const log = h("div", { class: "chat", "aria-live": "polite" }); const box = h("input", { "aria-label": w("Your question"), maxlength: 2000, autocomplete: "off", placeholder: w("Type or tap the microphone") });
-  const send = async (text) => {
+  const send = async (text, spoken = false) => {
     if (busy || !text.trim()) return; busy = true; box.value = ""; hush(); mood("thinking", w("Thinking"));
     log.append(h("p", { class: "mine" }, text)); log.scrollTop = log.scrollHeight; const key = crypto.randomUUID?.() || String(Math.random()).slice(2) + Date.now();
     try {
@@ -227,11 +245,12 @@ function ask(task) {
       const r = await api("POST", `/sessions/${session}/turns`, { text, input: "touch", language: lang, idempotency_key: key });
       log.append(h("div", { class: "hers" }, r.reply_text, r.sources.length > 0 && h("small", {}, w("From") + ": " + r.sources.map((x) => x.title).join(", ")))); mood();
       const next = r.proposal?.type === "form" && role.tasks.find((x) => x.id === r.proposal.task_id);
-      if (next) log.append(h("div", {}, h("button", { class: "main", onclick: () => { hush(); form(next, config.assistant ? text : ""); } }, t(next.title)))); if (stage === "ask") say(r.reply_text, r.language);
+      if (next) log.append(h("div", {}, h("button", { class: "main", onclick: () => { hush(); form(next, config.assistant ? text : ""); } }, t(next.title)))); if (stage === "ask") say(r.reply_text, r.language, spoken && !next ? () => mic.click() : null);
     } catch (err) { mood(); log.append(h("div", { class: "hers" }, err.message)); if (stage === "ask") box.value = text; }
     busy = false; log.scrollTop = log.scrollHeight; lastTouch = Date.now();
   };
-  screen(t(task.title), log, h("form", { class: "answer", onsubmit: (e) => { e.preventDefault(); send(box.value); } }, box, micButton(send), h("button", { class: "main" }, w("Ask"))));
+  const mic = micButton((text) => send(text, true)); // after a spoken answer Aadhi listens for the next question
+  screen(t(task.title), log, h("form", { class: "answer", onsubmit: (e) => { e.preventDefault(); send(box.value); } }, box, mic, h("button", { class: "main" }, w("Ask"))));
   document.querySelector(".work").classList.add("talking"); log.before(h("p", { class: "soft" }, task.note ? t(task.note) : w("Ask me anything about this place.")));
 }
 

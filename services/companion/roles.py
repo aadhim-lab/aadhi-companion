@@ -227,6 +227,23 @@ def clean(field, value, known=lambda reference: True):
     longest = 1000 if kind == "longtext" else 200
     return (value, None) if len(value) <= longest else ("", f"Keep this under {longest} characters")
 
+def from_speech(field, value, role, code):
+    """What someone said, as they would have typed it. "My name is Meena" is Meena, and "the eye department" is Eye."""
+    if field["type"] == "date":
+        return tongue.spoken_date(value)
+    if field["type"] == "choice":
+        said, own, best = brain.words(value), role["translations"].get(code, {}), (0, None)
+        for choice in field["choices"]:
+            for name in (choice, own.get(choice, "")):
+                wanted = brain.words(name)
+                if wanted and all(any(tongue.alike(w, s) for s in said) for w in wanted):
+                    best = max(best, (len(wanted), choice), key=lambda b: b[0])
+        return best[1] or value
+    if field["type"] == "text":
+        name = tongue.LEAD.sub("", value.strip())
+        return (re.sub(r"\s+(है|हूँ)$", "", name) if name != value.strip() else name).rstrip(".")
+    return value
+
 def finder(db, who):
     return lambda code: bool(db.execute("SELECT 1 FROM companion_entries WHERE tenant_id=? AND reference=? AND status<>'pending'", (who["tenant_id"], code)).fetchone())
 
@@ -240,6 +257,7 @@ def alert_for(values, code="en-IN"):
 
 class FieldCheck(BaseModel):
     key: str = Field(max_length=40)
+    spoken: bool = False
     value: str = Field(max_length=2000)
     language: str | None = Field(default=None, max_length=10)
 
@@ -338,6 +356,27 @@ def purge(db, role):
 
 # ---------- routes ----------
 
+def new_reference():
+    return "AD-" + secrets.token_hex(3).upper()
+
+def fill_questions(db, who, role_id, questions):
+    db.execute("DELETE FROM companion_questions WHERE role_id=? AND tenant_id=?", (role_id, who["tenant_id"]))
+    for i, q in enumerate(questions):
+        db.execute("INSERT INTO companion_questions VALUES (?,?,?,?,?,?,?,?,?)", (new_id(), who["tenant_id"], role_id, i, q.subject.strip(), q.text.strip(), json.dumps(q.options), q.answer, q.explanation.strip()))
+
+def add(db, who, template):
+    """A new role from one of the starting points."""
+    start_from = TEMPLATES[template]["role"]
+    role, role_id = Role(**{k: v for k, v in start_from.items() if k not in ("content", "questions")}, languages=tongue.ORDER if template in tongue.SAMPLES else []), new_id()
+    if db.execute("SELECT COUNT(*) AS n FROM companion_roles WHERE tenant_id=?", (who["tenant_id"],)).fetchone()["n"] >= 50:
+        raise HTTPException(409, "You have 50 roles. Remove one first.")
+    db.execute("INSERT INTO companion_roles VALUES (?,?,?,1,?)", (role_id, who["tenant_id"], json.dumps(role.model_dump()), time.time_ns() // 1_000_000))
+    for item in start_from["content"] + tongue.SAMPLES.get(template, []):
+        db.execute("INSERT INTO companion_knowledge VALUES (?,?,?,?,?,?)", (new_id(), who["tenant_id"], PREFIX + role_id, item["title"], item["text"], now()))
+    fill_questions(db, who, role_id, [Question(**q) for q in start_from["questions"]])
+    audit(db, who, "role_added", role_id)
+    return role_id
+
 def build(client, manager, running, limit):
     api = APIRouter()
 
@@ -373,7 +412,8 @@ def build(client, manager, running, limit):
                 raise HTTPException(404, "Question not found")
             if field["type"] == "reference":
                 limit(("reference", who["id"]), 10, 60)  # stops someone guessing numbers
-            value, problem = clean(field, body.value, finder(db, who))
+            value = from_speech(field, body.value, role, body.language or role["language"]) if body.spoken else body.value
+            value, problem = clean(field, value, finder(db, who))
             staff.raise_alert(db, who, body.value)  # now, because they may never finish the form
         alert, spoken = alert_for([body.value], body.language or role["language"])
         return {"value": value, "problem": problem, "alert": alert, "alert_language": spoken}
@@ -429,7 +469,7 @@ def build(client, manager, running, limit):
 
     @api.post("/v1/entries/{entry_id}/confirm")
     def confirm(entry_id: str, body: Approval, who=Depends(on_role)):
-        reference = "AD-" + secrets.token_hex(3).upper()
+        reference = new_reference()
         with connection() as db:
             done = db.execute("UPDATE companion_entries SET status='new',reference=? WHERE id=? AND device_id=? AND role_id=? AND token_hash=? AND expires_at>? AND status='pending'",
                               (reference, entry_id, who["id"], who["role_id"], identity.digest(body.approval_token), now()))
@@ -542,11 +582,6 @@ def build(client, manager, running, limit):
         if not done.rowcount:
             raise HTTPException(404, "Role not found")
 
-    def fill_questions(db, who, role_id, questions):
-        db.execute("DELETE FROM companion_questions WHERE role_id=? AND tenant_id=?", (role_id, who["tenant_id"]))
-        for i, q in enumerate(questions):
-            db.execute("INSERT INTO companion_questions VALUES (?,?,?,?,?,?,?,?,?)", (new_id(), who["tenant_id"], role_id, i, q.subject.strip(), q.text.strip(), json.dumps(q.options), q.answer, q.explanation.strip()))
-
     @api.get("/v1/roles")
     def list_roles(who=Depends(manager)):
         with connection() as db:
@@ -559,16 +594,8 @@ def build(client, manager, running, limit):
     def add_role(body: NewRole, who=Depends(manager)):
         if body.template not in TEMPLATES:
             raise HTTPException(422, "Choose a starting point from the list")
-        start_from = TEMPLATES[body.template]["role"]
-        role, role_id = Role(**{k: v for k, v in start_from.items() if k not in ("content", "questions")}, languages=tongue.ORDER if body.template in tongue.SAMPLES else []), new_id()
         with connection() as db:
-            if db.execute("SELECT COUNT(*) AS n FROM companion_roles WHERE tenant_id=?", (who["tenant_id"],)).fetchone()["n"] >= 50:
-                raise HTTPException(409, "You have 50 roles. Remove one first.")
-            db.execute("INSERT INTO companion_roles VALUES (?,?,?,1,?)", (role_id, who["tenant_id"], json.dumps(role.model_dump()), time.time_ns() // 1_000_000))
-            for item in start_from["content"] + tongue.SAMPLES.get(body.template, []):
-                db.execute("INSERT INTO companion_knowledge VALUES (?,?,?,?,?,?)", (new_id(), who["tenant_id"], PREFIX + role_id, item["title"], item["text"], now()))
-            fill_questions(db, who, role_id, [Question(**q) for q in start_from["questions"]])
-            audit(db, who, "role_added", role_id)
+            role_id = add(db, who, body.template)
         return {"id": role_id}
 
     @api.get("/v1/roles/{role_id}")

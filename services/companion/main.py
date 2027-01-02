@@ -465,6 +465,10 @@ def set_language(device_id: str, body: DeviceLanguage, who=Depends(client)):
         db.execute("UPDATE companion_devices SET config_version=config_version+1 WHERE tenant_id=? AND user_id=?", (who["tenant_id"], who["user_id"]))
     return Response(status_code=204)
 
+def suggestions(card, language):
+    """An area's examples exist in English only. Other languages get the questions that work in all of them."""
+    return card["suggestions"][:3] if language == "en-IN" else list(tongue.CLOCK.get(language, ())[:2])
+
 @app.get("/v1/devices/{device_id}/config")
 def device_config(device_id: str, who=Depends(client)):
     own_device(who, device_id)
@@ -476,8 +480,7 @@ def device_config(device_id: str, who=Depends(client)):
         card = next((c for c in cards if c["id"] == chosen), cards[0] if cards else None)
         return {"config_version": config_version(db, who), "companion_name": settings["companion_name"], "language": language_of(db, who, role), "languages": languages_of(role), "voice": speech.enabled(), "assistant": ai.enabled(who["tenant_id"]),
                 "role": roles.for_device(role), "mode": who["mode"], "camera_enabled": bool(who["camera_enabled"]) and (not role or role["camera"]), "mic_enabled": bool(who["mic_enabled"]), "domains": cards,
-                # Examples exist in English only, so a device in another language keeps its own.
-                "suggestions": card["suggestions"][:3] if card and language_of(db, who, role) == "en-IN" else []}
+                "suggestions": suggestions(card, language_of(db, who, role)) if card else []}
 
 @app.get("/v1/devices")
 def devices(who=Depends(account)):

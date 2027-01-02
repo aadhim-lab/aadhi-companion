@@ -1,6 +1,7 @@
 """Hindi, Tamil, Telugu and Kannada: danger words, translated roles and answers."""
 import json
 import unittest
+from datetime import datetime
 from services.companion import brain, roles
 from services.companion import language as tongue
 from tests.test_companion import CompanionTests as Base
@@ -99,8 +100,23 @@ class LanguageTests(Base):
         self.call("PUT", "/v1/devices/me/language", key, 422, language="fr-FR")
         after = self.call("GET", "/v1/devices/me/config", key)
         self.assertEqual(after["language"], "te-IN")
+        self.assertEqual(after["suggestions"], list(tongue.CLOCK["te-IN"][:2]))
         self.assertGreater(after["config_version"], before["config_version"])
         self.call("PUT", "/v1/devices/me/language", self.desk()[2], 409, language="te-IN")
+
+    def test_time_and_date_in_every_language(self):
+        now = datetime(2027, 1, 2, 15, 5)  # a Saturday
+        for i, (code, (time, date, *_)) in enumerate(tongue.CLOCK.items()):
+            with self.subTest(code):
+                self.assertIn("3:05", tongue.clock(time, "en-IN", now)); self.assertIn(tongue.PARTS[i][1], tongue.clock(time, "en-IN", now))
+                self.assertIn(tongue.DAYS[i][5], tongue.clock(date, "en-IN", now)); self.assertIn("2027", tongue.clock(date, "en-IN", now))
+        self.assertEqual(tongue.clock("what's the time", "en-IN", datetime(2027, 1, 2, 0, 30)), "It is 12:30 at night.")
+        for other in ("What time does the pharmacy open?", "What is the date of my appointment?", "मुझे कितने बजे आना है?", "மருந்தகம் எத்தனை மணிக்கு திறக்கும்?", "remind me what time it is at 7 pm"):
+            self.assertIsNone(tongue.clock(other, "en-IN", now), other)
+        token = self.join("clock@example.test")
+        session = self.call("POST", "/v1/sessions", token, 201, domain="personal", language="ta-IN")["session_id"]
+        said = self.call("POST", f"/v1/sessions/{session}/turns", token, text=tongue.CLOCK["ta-IN"][0], language="ta-IN", idempotency_key="clock-question-1")
+        self.assertEqual((said["language"], "மணி" in said["reply_text"]), ("ta-IN", True))
 
 def load_tests(loader, standard, pattern):
     return unittest.TestSuite(LanguageTests(n) for n in vars(LanguageTests) if n.startswith("test_"))

@@ -154,6 +154,44 @@ def spoken_date(text):
         numbers.insert(1, month)
     return f"{numbers[0]}/{numbers[1]}/{numbers[2]}" if len(numbers) == 3 and numbers[2] > 1000 else text
 
+# ---------- time and date ----------
+CLOCK = {  # language: questions shown on a device, then the answers
+    "en-IN": ("What time is it?", "What is today's date?", "It is {time} in the {part}.", "Today is {day}, {date} {month} {year}."),
+    "hi-IN": ("अभी कितने बजे हैं?", "आज कौन सी तारीख है?", "अभी {part} के {time} बजे हैं।", "आज {day}, {date} {month} {year} है।"),
+    "ta-IN": ("இப்போது மணி என்ன?", "இன்று என்ன தேதி?", "இப்போது {part} {time} மணி.", "இன்று {day}, {date} {month} {year}."),
+    "te-IN": ("ఇప్పుడు సమయం ఎంత?", "ఈ రోజు తేదీ ఏమిటి?", "ఇప్పుడు {part} {time} గంటలు.", "ఈ రోజు {day}, {date} {month} {year}."),
+    "kn-IN": ("ಈಗ ಸಮಯ ಎಷ್ಟು?", "ಇಂದು ಯಾವ ದಿನಾಂಕ?", "ಈಗ {part} {time} ಗಂಟೆ.", "ಇಂದು {day}, {date} {month} {year}.")}
+PARTS = (("morning", "afternoon", "evening", "night"), ("सुबह", "दोपहर", "शाम", "रात"), ("காலை", "மதியம்", "மாலை", "இரவு"),
+         ("ఉదయం", "మధ్యాహ్నం", "సాయంత్రం", "రాత్రి"), ("ಬೆಳಿಗ್ಗೆ", "ಮಧ್ಯಾಹ್ನ", "ಸಂಜೆ", "ರಾತ್ರಿ"))
+DAYS = [row.split() for row in ("Monday Tuesday Wednesday Thursday Friday Saturday Sunday", "सोमवार मंगलवार बुधवार गुरुवार शुक्रवार शनिवार रविवार",
+        "திங்கள் செவ்வாய் புதன் வியாழன் வெள்ளி சனி ஞாயிறு", "సోమవారం మంగళవారం బుధవారం గురువారం శుక్రవారం శనివారం ఆదివారం",
+        "ಸೋಮವಾರ ಮಂಗಳವಾರ ಬುಧವಾರ ಗುರುವಾರ ಶುಕ್ರವಾರ ಶನಿವಾರ ಭಾನುವಾರ")]
+# The whole sentence must be the question, so "what time does the pharmacy open" still goes to the approved content.
+TIME_ASKED, DATE_ASKED = (re.compile("(?:" + "|".join(fold(p) for p in row) + ")", re.I) for row in (
+    (r"(?:hey )?(?:aadhi )?(?:please )?(?:(?:can you )?tell me )?(?:what(?: i|')?s the time|what time is it|what time it is|the time)(?: now| right now)?(?: please)?",
+     r"(?:अभी )?(?:कितने बजे (?:हैं|है)|कितना बजा है|कितने बज रहे हैं|(?:क्या )?(?:समय|टाइम) (?:क्या )?(?:हुआ )?है)(?: अभी)?",
+     r"(?:இப்போது |இப்ப )?(?:மணி|நேரம்|டைம்) (?:என்ன|எத்தனை|எவ்வளவு)(?: ஆகிறது| ஆச்சு)?",
+     r"(?:ఇప్పుడు )?(?:సమయం|టైం|టైమ్) (?:ఎంత|ఎంతైంది|ఎంత అయింది)|(?:ఇప్పుడు )?ఎన్ని గంటలు", r"(?:ಈಗ )?(?:ಸಮಯ|ಟೈಮ್|ಗಂಟೆ) ಎಷ್ಟು"),
+    (r"(?:hey )?(?:aadhi )?(?:please )?(?:(?:can you )?tell me )?(?:what(?: i|')?s (?:today'?s date|the date(?: today)?|today)|what (?:date|day) is (?:it|today)(?: today)?|today'?s date|what is the day today)(?: please)?",
+     r"आज (?:कौन ?सी |क्या )?(?:की )?(?:तारीख|दिन|डेट) ?(?:क्या )?(?:है)?|आज कौन ?सा दिन है", r"(?:இன்று|இன்னைக்கு|இன்றைய) (?:என்ன )?(?:தேதி|கிழமை|நாள்)(?: என்ன)?",
+     r"(?:ఈ ?రోజు|ఈరోజు|నేడు) (?:ఏ )?(?:తేదీ|తేది|వారం)(?: ఏమిటి| ఎంత| ఏంటి)?", r"(?:ಇಂದು|ಇವತ್ತು|ಇಂದಿನ) (?:ಯಾವ |ಏನು )?(?:ದಿನಾಂಕ|ತಾರೀಖು|ದಿನ|ವಾರ)(?: ಏನು| ಎಷ್ಟು| ಯಾವುದು)?")))
+
+def clock(text, chosen, now):
+    """The time or date, when that is all someone asks. None otherwise."""
+    asked = " ".join(re.sub(r"[?.!,।]", " ", fold(text).replace("’", "'")).split())
+    kind = 2 if TIME_ASKED.fullmatch(asked) else 3 if DATE_ASKED.fullmatch(asked) else None
+    if not kind:
+        return None
+    code = answer_in(text, chosen)
+    code = code if code in CLOCK else "en-IN"
+    i, hour = list(CLOCK).index(code), now.hour
+    part = PARTS[i][0 if 4 <= hour < 12 else 1 if 12 <= hour < 16 else 2 if 16 <= hour < 20 else 3]
+    line = CLOCK[code][kind]
+    if code == "en-IN" and part == "night":
+        line = "It is {time} at night."
+    month = MONTHS[i][now.month - 1]
+    return line.format(time=f"{hour % 12 or 12}:{now.minute:02d}", part=part, day=DAYS[i][now.weekday()], date=now.day, month=month.capitalize(), year=now.year)
+
 def alike(a, b):
     """The same word, allowing for the endings that Indian languages add to it."""
     if a == b:

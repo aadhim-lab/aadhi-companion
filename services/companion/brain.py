@@ -108,6 +108,9 @@ def respond(who, text, domain, language, sources, memories, history, profile, no
     danger = tongue.danger(text) or ("secret" if SECRET.search(text) or CARD.search(text) else None)
     if danger:
         return _reply(tongue.fixed(danger, text, language)[0], "safety")
+    told = tongue.clock(text, language, now)
+    if told:
+        return _reply(told, "basic")
     last = history[-1] if history else {"user_text": "", "reply": ""}
     if personal:
         reminder = parse_reminder(text, now)

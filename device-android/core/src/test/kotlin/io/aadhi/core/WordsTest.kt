@@ -24,8 +24,8 @@ class WordsTest {
             val words = Words.of(tag)
             val filled = listOf(words.charging(7), words.battery(7), words.chargeForStaff(7), words.lowBattery(7)).onEach { assertContains(it, "7") } +
                 listOf(words.nameOrTap("Asha"), words.tapFace("Asha"), words.reminderDue("Asha"), words.reference("Asha"), words.unsureStatus("Asha"),
-                    words.greeting(8, "Asha"), words.greeting(13, "Asha"), words.greeting(19, "Asha")).onEach { assertContains(it, "Asha") }
-            val lists = words.asksTime + words.asksDate + words.saysHello + words.asksWho + words.asksHelp
+                    words.greeting(8, "Asha"), words.greeting(13, "Asha"), words.greeting(19, "Asha"), words.connectSteps("Asha"), words.connectTo("Asha")).onEach { assertContains(it, "Asha") }
+            val lists = words.asksTime + words.asksDate + words.saysHello + words.asksWho + words.asksHelp + words.examples
             for (text in texts(words).values + filled + lists) {
                 assertTrue(text.any { it.code in script }, "$tag is missing: $text")
                 // The danda, the full stop of Hindi, belongs to the first block for every Indian script.
@@ -63,5 +63,46 @@ class WordsTest {
         talk.decide(false)
         assertEquals(talk.words.declined to "ta-IN", talk.state.reply to talk.state.language)
         assertEquals("ta-IN", talk.words.tag)
+    }
+
+    @Test fun understandsShortAnswers() {
+        val said = mapOf(
+            "en-IN" to Triple(listOf("Yes", "yes please", "OK, do it."), listOf("No", "no don't", "Don\u2019t do it"), listOf("Stop", "Thank you, Aadhi", "That's all.")),
+            "hi-IN" to Triple(listOf("हाँ", "जी हाँ", "ठीक है", "yes"), listOf("नहीं", "मत करो"), listOf("बस", "धन्यवाद।")),
+            "ta-IN" to Triple(listOf("ஆம்", "சரி"), listOf("வேண்டாம்", "சரி வேண்டாம்"), listOf("போதும்", "நன்றி")),
+            "te-IN" to Triple(listOf("అవును", "సరే"), listOf("వద్దు"), listOf("చాలు")),
+            "kn-IN" to Triple(listOf("ಹೌದು", "ಸರಿ"), listOf("ಬೇಡ"), listOf("ಸಾಕು")),
+        )
+        assertEquals(Words.all.map { it.tag }.toSet(), said.keys)
+        for ((tag, answers) in said) {
+            val words = Words.of(tag)
+            answers.first.forEach { assertEquals(true, words.agrees(it), "$tag $it") }
+            answers.second.forEach { assertEquals(false, words.agrees(it), "$tag $it") }
+            answers.third.forEach { assertTrue(words.wantsToStop(it), "$tag $it"); assertNotEquals(true, words.agrees(it)) }
+            words.examples.forEach { assertNotEquals(words.cannotAnswer, ask(it, tag).replyText, "$tag $it") }
+        }
+        for (unclear in listOf("", "okay change it to nine", "yes but tomorrow", "yesterday", "what is the time")) assertNull(Words.of("en-IN").agrees(unclear), unclear)
+        assertFalse(Words.of("en-IN").wantsToStop("when does the bus stop"))
+    }
+
+    @Test fun listensAgainOnlyInASpokenConversation() {
+        val talk = Conversation(demo, ReminderBook(store), { "en-IN" }, {})
+        talk.submit("What time is it?", "touch"); talk.spoken()
+        assertNull(talk.listenAgain(), "a typed question never opens the microphone")
+        talk.submit("What time is it?", "voice")
+        assertNull(talk.listenAgain(), "not while speaking")
+        talk.spoken()
+        val answer = talk.state.reply
+        val turn = assertNotNull(talk.listenAgain())
+        assertEquals(Phase.LISTENING to answer, talk.state.phase to talk.state.reply)
+        talk.hungUp(turn); assertEquals(Phase.IDLE, talk.state.phase)
+        talk.submit("Remember that I like tea", "voice"); talk.spoken()
+        assertNotNull(talk.listenAgain()); assertEquals(Phase.CONFIRMING, talk.state.phase)
+        talk.decide(true); talk.spoken(); assertNotNull(talk.listenAgain(), "goes on after a yes")
+        val call = talk.listen()
+        talk.answered(call, VoiceReply("Send it?", proposal = Proposal.Action("a", "Book", approvalToken = "t"))); talk.followUp(call)
+        assertNull(talk.listenAgain(), "an action for others needs a tap")
+        talk.cancel(); talk.announce("Good morning", asks = true); talk.spoken(); assertNotNull(talk.listenAgain())
+        talk.fail(talk.listen(), "Broken"); talk.spoken(); assertNull(talk.listenAgain())
     }
 }

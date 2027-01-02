@@ -1,6 +1,7 @@
 package io.aadhi.device
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -22,14 +23,35 @@ class MainActivity : ComponentActivity() {
     }
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { model.tapFace(it) }
     private val askMicOnly = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private val askBoth = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { afterAsking?.invoke(); afterAsking = null }
+    private var afterAsking: (() -> Unit)? = null
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        setContent { AadhiScreens(model, onTalk = ::talk, onAllowReminders = ::allowReminders, askForMic = ::askForMic) }
+        setContent { AadhiScreens(model, onTalk = ::talk, onAllowReminders = ::allowReminders, askForMic = ::askForMic, askAtSetup = ::askAtSetup) }
+        if (savedInstanceState == null) readLink(intent)
         lifecycleScope.launch { while (true) { delay(1_000); dimWhenUnused() } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        readLink(intent)
+    }
+
+    /** A link from the platform's site, opened on this device. Nothing happens until the owner has entered the PIN. */
+    private fun readLink(intent: Intent?) {
+        val link = intent?.data?.takeIf { intent.action == Intent.ACTION_VIEW && it.scheme == "aadhi" && it.host == "link" } ?: return
+        model.linkRequest.value = LinkRequest(link.getQueryParameter("url") ?: return, link.getQueryParameter("code") ?: return)
+    }
+
+    /** Asks for the microphone and for reminder notices together, once. */
+    private fun askAtSetup(then: () -> Unit) {
+        afterAsking = then
+        askBoth.launch(listOfNotNull(Manifest.permission.RECORD_AUDIO,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.POST_NOTIFICATIONS else null).toTypedArray())
     }
 
     override fun onUserInteraction() { model.used(); brighten() }

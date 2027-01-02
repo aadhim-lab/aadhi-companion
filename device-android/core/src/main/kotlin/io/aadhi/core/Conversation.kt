@@ -15,6 +15,8 @@ data class ConversationState(
     val language: String = "en-IN",
     /** The platform's own voice is speaking [reply], so the device must not speak it too. */
     val spokenByPlatform: Boolean = false,
+    /** The person is talking, not typing, so Aadhi may listen again after the answer. */
+    val byVoice: Boolean = false,
 )
 
 /**
@@ -33,15 +35,30 @@ class Conversation(
     private var turn = 0
     private var sessionId: String? = null
 
-    @Synchronized fun listen(): Int { turn++; set(ConversationState(Phase.LISTENING)); return turn }
+    @Synchronized fun listen(): Int { turn++; set(ConversationState(Phase.LISTENING, byVoice = true)); return turn }
+
+    /**
+     * Opens the microphone again after an answer, so the person can go on without calling Aadhi. The answer stays on screen.
+     * Returns null when nobody was talking, something failed, or the answer needs a tap: an action for others is never approved by voice.
+     */
+    @Synchronized fun listenAgain(): Int? {
+        if (!state.byVoice || state.problem || state.proposal is Proposal.Action) return null
+        when (state.phase) {
+            Phase.IDLE -> set(state.copy(phase = Phase.LISTENING, heard = ""))
+            Phase.CONFIRMING -> {}
+            else -> return null
+        }
+        return ++turn
+    }
+
     @Synchronized fun partial(forTurn: Int, text: String) { if (forTurn == turn && state.phase == Phase.LISTENING) set(state.copy(heard = text, reply = "")) }
     @Synchronized fun cancel() { turn++; set(ConversationState()) }
 
-    /** Aadhi speaks first. Never interrupts a conversation. */
-    @Synchronized fun announce(text: String): Boolean {
+    /** Aadhi speaks first. Never interrupts a conversation. When it [asks] something, it listens for the answer. */
+    @Synchronized fun announce(text: String, asks: Boolean = false): Boolean {
         if (state.phase != Phase.IDLE) return false
         turn++
-        set(ConversationState(Phase.SPEAKING, reply = text, language = words.tag))
+        set(ConversationState(Phase.SPEAKING, reply = text, language = words.tag, byVoice = asks))
         return true
     }
 
@@ -58,7 +75,7 @@ class Conversation(
      * One call can hold many questions, so a new question keeps the same turn.
      */
     @Synchronized fun heard(forTurn: Int, text: String) {
-        if (forTurn == turn) set(ConversationState(Phase.THINKING, heard = text))
+        if (forTurn == turn) set(ConversationState(Phase.THINKING, heard = text, byVoice = true))
     }
 
     @Synchronized fun answered(forTurn: Int, reply: VoiceReply) {
@@ -67,7 +84,7 @@ class Conversation(
     }
 
     /** The person spoke over Aadhi. A proposal they have not answered is dropped, so an old one can't be approved later. */
-    @Synchronized fun interrupted(forTurn: Int) { if (forTurn == turn) set(ConversationState(Phase.LISTENING)) }
+    @Synchronized fun interrupted(forTurn: Int) { if (forTurn == turn) set(ConversationState(Phase.LISTENING, byVoice = true)) }
 
     /** Aadhi has finished speaking and still listens. The last answer stays on screen. */
     @Synchronized fun followUp(forTurn: Int) {
@@ -83,7 +100,7 @@ class Conversation(
     fun submit(text: String, input: String) {
         val mine = synchronized(this) {
             turn++
-            set(ConversationState(Phase.THINKING, heard = text))
+            set(ConversationState(Phase.THINKING, heard = text, byVoice = input == "voice"))
             turn
         }
         try {

@@ -18,6 +18,9 @@ class Ears(private val context: Context) {
     private var recognizer: SpeechRecognizer? = null
     val available get() = SpeechRecognizer.isRecognitionAvailable(context)
 
+    /** How loud the person is, from 0 to 1. */
+    var onLevel: (Float) -> Unit = {}
+
     fun listen(language: String, onPartial: (String) -> Unit, onResult: (String) -> Unit, onError: (String) -> Unit) {
         stop()
         val words = Words.of(language)
@@ -52,7 +55,7 @@ class Ears(private val context: Context) {
 
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onRmsChanged(rmsdB: Float) { if (recognizer === current) onLevel(((rmsdB + 2) / 12).coerceIn(0f, 1f)) }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -95,7 +98,10 @@ class Mouth(context: Context) {
         stop()
         onDone = done
         val id = utterance
-        if (ready == null) { waiting = { say(text, language, id) } } else say(text, language, id)
+        if (ready != null) return say(text, language, id)
+        waiting = { say(text, language, id) }
+        // Some devices never say whether they have a voice. The conversation goes on without sound then.
+        main.postDelayed({ if (waiting != null) finished(id.toString()) }, 8_000)
     }
 
     private fun say(text: String, language: String, id: Int) {
@@ -107,7 +113,9 @@ class Mouth(context: Context) {
     }
 
     private fun finished(id: String) {
-        if (id == utterance.toString()) onDone?.also { onDone = null }?.invoke()
+        if (id != utterance.toString()) return
+        waiting = null
+        onDone?.also { onDone = null }?.invoke()
     }
 
     fun stop() {

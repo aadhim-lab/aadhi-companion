@@ -52,7 +52,10 @@ class AadhiApplication : Application() {
 
     /** Blocks. The code is made by the owner in the companion app and works once. */
     fun link(url: String, code: String) {
-        val credentials = HttpBackend.register(url, code.trim(), Build.MODEL, BuildConfig.VERSION_NAME)
+        keepLink(url, HttpBackend.register(url, code.trim(), Build.MODEL, BuildConfig.VERSION_NAME))
+    }
+
+    fun keepLink(url: String, credentials: DeviceCredentials) {
         store.write(LINK_URL, url.trim())
         store.write(LINK, AadhiJson.encodeToString(DeviceCredentials.serializer(), credentials))
     }

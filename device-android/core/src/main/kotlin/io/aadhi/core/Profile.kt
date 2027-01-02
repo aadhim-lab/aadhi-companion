@@ -21,6 +21,8 @@ data class Profile(
     val lastGreeting: String? = null,
     /** Wait for "Hey Aadhi". The listening happens on the device. */
     val wakeWord: Boolean = true,
+    /** Listen for the next question after each answer. */
+    val keepListening: Boolean = true,
 )
 
 class ProfileStore(private val store: Store) {

@@ -42,6 +42,13 @@
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- "Open in the Aadhi app" on the platform's site. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="aadhi" android:host="link" />
+            </intent-filter>
         </activity>
 
         <receiver android:name=".UpdateReceiver" android:exported="false" />

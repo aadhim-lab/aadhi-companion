@@ -3,13 +3,17 @@ package io.aadhi.device
 import android.Manifest
 import android.app.Application
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.aadhi.core.BackendException
+import io.aadhi.core.Claim
 import io.aadhi.core.Conversation
 import io.aadhi.core.ConversationState
+import io.aadhi.core.DeviceCredentials
 import io.aadhi.core.DeviceHealth
 import io.aadhi.core.Greeting
 import io.aadhi.core.HttpBackend
@@ -18,24 +22,42 @@ import io.aadhi.core.MemoryItem
 import io.aadhi.core.Phase
 import io.aadhi.core.PinLock
 import io.aadhi.core.Profile
+import io.aadhi.core.Proposal
 import io.aadhi.core.Reminder
 import io.aadhi.core.Role
 import io.aadhi.core.Words
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.time.LocalDateTime
 
+/** Where connecting to the platform by a short code has got to. */
+sealed interface Connecting {
+    data object Off : Connecting
+    data object Starting : Connecting
+    data class Code(val code: String, val site: String) : Connecting
+    data object Done : Connecting
+    data class Failed(val message: String) : Connecting
+}
+
+data class LinkRequest(val url: String, val code: String)
+
 class CompanionViewModel(application: Application) : AndroidViewModel(application) {
     private val app = AadhiApplication.from(application)
-    private val ears = Ears(application)
+    /** How loud the person is while Aadhi listens, from 0 to 1. */
+    val level = MutableStateFlow(0f)
+    private val ears = Ears(application).apply { onLevel = { level.value = it } }
     private val mouth = Mouth(application)
     private val microphone = Microphone()
-    private val platformVoice = PlatformVoice(microphone, Speaker())
+    private val platformVoice = PlatformVoice(microphone, Speaker()) { level.value = it }
     private val wakeWord = WakeWordListener(application, microphone) { listen(micPermitted = true) }
     /** Set while the platform can hear and speak for this device. */
     @Volatile private var live: LiveVoice? = null
@@ -59,12 +81,22 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
     @Volatile private var lastUsedMs = SystemClock.elapsedRealtime()
     private var updateCheckedMs = -UPDATE_EVERY_MS
     private val micAllowedByPlatform = MutableStateFlow(true)
+    private val suggestedByPlatform = MutableStateFlow<List<String>>(emptyList())
+    /** What to show as examples on the home screen. */
+    val suggestions = combine(suggestedByPlatform, profile, demo) { given, person, alone ->
+        if (alone) Words.of(person?.language.orEmpty()).examples else given.take(3)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private var answeredMs = 0L
+    val connecting = MutableStateFlow<Connecting>(Connecting.Off)
+    private var connectJob: Job? = null
+    /** Someone opened a link on this device that asks to connect it. */
+    val linkRequest = MutableStateFlow<LinkRequest?>(null)
 
     init {
         app.scheduleNextReminder()
         viewModelScope.launch { while (true) { speakFirst(); delay(5_000) } }
         viewModelScope.launch { while (true) { delay(if (syncDevice()) 60_000L else 15_000L) } }
-        viewModelScope.launch { while (true) { listenForName(); delay(500) } }
+        viewModelScope.launch { while (true) { listenForName(); forgetOldAnswer(); delay(500) } }
         viewModelScope.launch { while (true) { watchBattery(); delay(10_000) } }
     }
 
@@ -75,7 +107,8 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
             viewModelScope.launch(Dispatchers.Main) {
                 if (created !== talk) return@launch
                 conversation.value = next
-                if (next.phase == Phase.SPEAKING && !next.spokenByPlatform) speak(next.reply, next.language) { created.spoken() }
+                answeredMs = SystemClock.elapsedRealtime()
+                if (next.phase == Phase.SPEAKING && !next.spokenByPlatform) speak(next.reply, next.language) { created.spoken(); goOn() }
             }
         }
         return created
@@ -97,8 +130,7 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
     /** Aadhi waits for its name only while it is on screen, idle, allowed to hear, and not doing a job for a business. */
     private fun listenForName() {
         val wanted = profile.value?.wakeWord == true && app.visible && role.value == null && !micOff.value &&
-            micAllowedByPlatform.value && conversation.value.phase == Phase.IDLE &&
-            app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            micAllowedByPlatform.value && conversation.value.phase == Phase.IDLE && hasMicrophone()
         if (wanted) wakeWord.start() else wakeWord.stop()
     }
 
@@ -107,6 +139,39 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
             Phase.LISTENING, Phase.THINKING -> cancel()
             else -> listen(micPermitted)
         }
+    }
+
+    /** After an answer the person can go on talking, as with another person. Typed questions never open the microphone. */
+    private fun goOn() {
+        val current = talk
+        if (current.state.proposal == null && profile.value?.keepListening != true) return
+        if (!app.visible || role.value != null || micOff.value || !micAllowedByPlatform.value || !hasMicrophone()) return
+        val voice = live
+        if (voice != null) return platformVoice.talk(voice, current, true, ::keepsListening, ::settle)
+        if (!ears.available) return
+        val turn = current.listenAgain() ?: return
+        ears.listen(language(), { current.partial(turn, it) }, { if (!settle(it)) send(it, "voice") }, { current.hungUp(turn) })
+    }
+
+    private fun keepsListening() = profile.value?.keepListening == true
+    private fun hasMicrophone() = app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    /** Handles yes, no and stop on the device. Returns false when it was something for Aadhi to answer. */
+    private fun settle(said: String): Boolean {
+        val now = talk.state
+        val answer = if (now.phase == Phase.CONFIRMING && now.proposal !is Proposal.Action) words.agrees(said) else null
+        when {
+            answer != null -> decide(answer)
+            words.wantsToStop(said) -> cancel()
+            else -> return false
+        }
+        return true
+    }
+
+    /** An old answer is cleared, so the next person finds the home screen. */
+    private fun forgetOldAnswer() {
+        val now = conversation.value
+        if (now.phase == Phase.IDLE && now.reply.isNotEmpty() && SystemClock.elapsedRealtime() - answeredMs > ANSWER_STAYS_MS) talk.cancel()
     }
 
     private fun listen(micPermitted: Boolean) {
@@ -120,7 +185,7 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
             else -> null
         }
         if (blocked == null && voice != null) {
-            platformVoice.talk(voice, talk) // takes the microphone over from the wake word while it is open
+            platformVoice.talk(voice, talk, false, ::keepsListening, ::settle) // takes the microphone over from the wake word while it is open
             wakeWord.stop()
             return
         }
@@ -128,7 +193,7 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
         val turn = talk.listen()
         when {
             blocked != null -> talk.fail(turn, blocked)
-            else -> ears.listen(language(), { talk.partial(turn, it) }, { send(it, "voice") }, { talk.fail(turn, it) })
+            else -> ears.listen(language(), { talk.partial(turn, it) }, { if (!settle(it)) send(it, "voice") }, { talk.fail(turn, it) })
         }
     }
 
@@ -195,7 +260,7 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
         val current = profile.value ?: return
         val now = LocalDateTime.now()
         if (Greeting.isDue(current, now)) {
-            if (talk.announce(words.greeting(now.hour, current.name))) save(Greeting.markDone(current, now.toLocalDate()))
+            if (talk.announce(words.greeting(now.hour, current.name), asks = true)) save(Greeting.markDone(current, now.toLocalDate()))
         }
     }
 
@@ -209,6 +274,7 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
                 role.value = config.role
                 languages.value = config.languages.ifEmpty { ownLanguages() }
                 useLanguage(config.language)
+                suggestedByPlatform.value = config.suggestions
                 live = if (config.voice) app.platform()?.let { (url, token) -> live ?: LiveVoice(url, token) } else null
             }
             val power = battery.value
@@ -266,9 +332,55 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
     fun link(url: String, code: String) = background({ it.codeRefused }) {
         app.link(url, code)
         withContext(Dispatchers.Main) { useBackend() }
-        syncDevice()
+        syncAndSayLinked()
         notice.value = words.linked
         memories.value = backend.memories()
+    }
+
+    /** Shows a short code and waits until a signed-in person has typed it on the platform. */
+    fun startConnecting(url: String) {
+        stopConnecting()
+        connecting.value = Connecting.Starting
+        connectJob = viewModelScope.launch {
+            try {
+                while (true) {
+                    val claim = withContext(Dispatchers.IO) { HttpBackend.claim(url, Build.MODEL, BuildConfig.VERSION_NAME) }
+                    connecting.value = Connecting.Code(claim.code, Uri.parse(url.trim()).host.orEmpty())
+                    val credentials = waitForCode(url, claim) ?: continue // too old, so show a new one
+                    app.keepLink(url, credentials)
+                    useBackend()
+                    connecting.value = Connecting.Done
+                    viewModelScope.launch { syncAndSayLinked() } // on its own, because leaving this screen ends the waiting
+                    return@launch
+                }
+            } catch (e: BackendException) {
+                connecting.value = Connecting.Failed(if (e.status == null) words.offline else words.failed)
+            } catch (e: IllegalArgumentException) { connecting.value = Connecting.Failed(words.badAddress) }
+        }
+    }
+
+    private suspend fun syncAndSayLinked() {
+        syncDevice()
+        if (role.value == null) withContext(Dispatchers.Main) { talk.announce(words.linked) }
+    }
+
+    private suspend fun waitForCode(url: String, claim: Claim): DeviceCredentials? {
+        val end = SystemClock.elapsedRealtime() + claim.expiresIn * 1_000L
+        while (SystemClock.elapsedRealtime() < end) {
+            delay(3_000)
+            try { withContext(Dispatchers.IO) { HttpBackend.collect(url, claim.claim) }?.let { return it } }
+            catch (e: BackendException) {
+                if (e.status == 404) return null
+                if (e.status != null && e.status != 429) throw e // otherwise the network is away for a moment
+            }
+        }
+        return null
+    }
+
+    fun stopConnecting() {
+        connectJob?.cancel()
+        connectJob = null
+        connecting.value = Connecting.Off
     }
 
     fun unlink() { app.unlink(); useBackend(); micAllowedByPlatform.value = true; loadPrivate() }
@@ -282,6 +394,7 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
         role.value = null
         languages.value = ownLanguages()
         live = null
+        suggestedByPlatform.value = emptyList()
     }
 
     /** [askForMic] asks Android for the microphone and returns true only when it is already allowed. */
@@ -291,7 +404,7 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
             override val address = url
             override val token = secret
             override val micOff get() = this@CompanionViewModel.micOff.value || !micAllowedByPlatform.value
-            override fun speak(text: String, language: String) = this@CompanionViewModel.speak(text, language) {}
+            override fun speak(text: String, language: String, done: () -> Unit) = this@CompanionViewModel.speak(text, language, done)
             override fun stopSpeaking() = hush()
             override fun leave() { hush(); onLeave() }
             override fun stopListening() = hush()
@@ -322,6 +435,7 @@ class CompanionViewModel(application: Application) : AndroidViewModel(applicatio
     private companion object {
         /** A platform form clears itself after 15 minutes at most. */
         const val QUIET_FOR_UPDATE_MS = 16 * 60_000L
+        const val ANSWER_STAYS_MS = 60_000L
         const val UPDATE_EVERY_MS = 60 * 60_000L
     }
 

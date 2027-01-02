@@ -14,6 +14,12 @@ Android app for the Aadhi companion device. `core` holds the rules and the platf
 Install the APK on any device with Android 10 or newer. Without a platform link it uses simple built-in replies and says so. Try "Remind me to drink water at 8 PM" or "Remember that I like filter coffee".
 
 
+## Talking and connecting
+
+Aadhi listens again after each spoken answer, until nobody speaks or someone says "stop" or "thank you". A spoken yes or no settles a reminder or a memory. An action for other people always needs a tap. Typed questions never open the microphone. Settings can turn off listening again.
+
+To connect, the device shows six digits for a signed-in person to type on the platform. Build with `-Paadhi.platform=https://your-address` to fill in the address. A long setup code works too, and so does a link `aadhi://link?url=...&code=...`, which asks for the PIN first.
+
 ## Languages
 
 The app has its own words in English, Hindi, Tamil, Telugu and Kannada. Choose one at setup or in Settings. A linked device follows the language set on the platform and offers the languages the platform lists. A language the app has no words for uses English on the app's own screens.

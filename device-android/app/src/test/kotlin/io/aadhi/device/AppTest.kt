@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.ui.test.*
+import androidx.lifecycle.ViewModelProvider
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import org.junit.Assert.*
 import org.junit.Rule
@@ -58,8 +59,15 @@ class AppTest {
         waitFor("Hello, I am Aadhi")
         picture("1-setup")
         screen.onNodeWithText("Your name").performTextInput("Asha")
-        screen.onNodeWithText("Choose a PIN (4 to 8 digits)").performTextInput("1234")
         screen.onNodeWithText("Start").performClick()
+        screen.onNodeWithText("Choose a PIN (4 to 8 digits)").performTextInput("1234")
+        screen.onNodeWithText("Next").performClick()
+        waitFor("May I listen?")
+        picture("1-listen")
+        screen.onNodeWithText("Not now").performClick()
+        waitFor("Connect to your Aadhi account")
+        picture("1-connect")
+        screen.onNodeWithText("Not now").performClick()
         waitFor("Tap my face and speak, Asha")
     }
 
@@ -102,8 +110,14 @@ class AppTest {
         waitFor(last.hello)
         picture("lang-$size-setup")
         screen.onNodeWithText(last.yourName).performScrollTo().performTextInput("Asha")
-        screen.onNodeWithText(last.choosePin).performScrollTo().performTextInput("1234")
         screen.onNodeWithText(last.start).performScrollTo().performClick()
+        screen.onNodeWithText(last.choosePin).performScrollTo().performTextInput("1234")
+        screen.onNodeWithText(last.next).performScrollTo().performClick()
+        waitFor(last.mayIListen)
+        picture("lang-$size-listen")
+        screen.onNodeWithText(last.notNow).performScrollTo().performClick()
+        waitFor(last.connect)
+        screen.onNodeWithText(last.notNow).performScrollTo().performClick()
         waitFor(last.tapFace("Asha"))
         assertEquals("ta-IN", app.profiles.load()!!.language)
         screen.onNodeWithText(last.settings).performClick()
@@ -157,6 +171,55 @@ class AppTest {
         }
         screen.onNodeWithText("Battery 18%").assertIsDisplayed()
         picture("6-low-battery")
+    }
+
+    /** Lets time pass, because without an installed voice the text is shown for a few seconds instead. */
+    private fun untilLater(what: String, condition: () -> Boolean) = until(what) {
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500))
+        condition()
+    }
+
+    @Test fun talksWithoutTappingAgain() {
+        setUp()
+        // The wake word needs a real device.
+        screen.runOnUiThread { screen.activity.let { ViewModelProvider(it)[CompanionViewModel::class.java] }.run { save(profile.value!!.copy(wakeWord = false)) } }
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        val service = ComponentName("speech", "speech.Service")
+        shadowOf(app.packageManager).run { addServiceIfNotPresent(service); addIntentFilterForService(service, android.content.IntentFilter("android.speech.RecognitionService")) }
+        fun ears() = org.robolectric.shadows.ShadowSpeechRecognizer.getLatestSpeechRecognizer()
+        fun hear(text: String) = screen.runOnUiThread {
+            shadowOf(ears()).triggerOnRmsChanged(9f)
+            shadowOf(ears()).triggerOnResults(android.os.Bundle().apply { putStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(text)) })
+        }
+        screen.onNodeWithContentDescription("Talk to Aadhi", useUnmergedTree = true).performClick()
+        waitFor("Listening. Tap to stop.")
+        picture("7-listening")
+        val first = ears()
+        hear("Remind me to drink water at 8 PM")
+        waitFor("Shall I set this reminder")
+        picture("8-speaking")
+        untilLater("listens for yes") { ears() !== first }
+        waitFor("Say yes or no, or tap a button.")
+        picture("9-yes-or-no")
+        val second = ears()
+        hear("Yes please")
+        until("reminder saved") { app.reminders.all().size == 1 }
+        untilLater("listens for the next question") { ears() !== second }
+        waitFor("Listening. Tap to stop.")
+        hear("Thank you")
+        waitFor("Try asking")
+        picture("10-home")
+    }
+
+    @Test fun aLinkNeedsThePin() {
+        setUp()
+        val link = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("aadhi://link?url=https%3A%2F%2Faadhi.example.com&code=abc"))
+        screen.runOnUiThread { androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(screen.activity, link) }
+        waitFor("Connect this device to aadhi.example.com?")
+        picture("11-link")
+        assertNull(app.platform())
+        screen.onNodeWithText("Back").performClick()
+        waitFor("Tap my face and speak, Asha")
     }
 
     @Test fun dueReminderNotifiesWhenHidden() {

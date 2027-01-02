@@ -33,8 +33,14 @@ data class DeviceConfig(
     @SerialName("mic_enabled") val micEnabled: Boolean = true,
     /** True when the platform can hear and speak for the device. */
     val voice: Boolean = false,
+    /** Short questions to offer on the home screen. */
+    val suggestions: List<String> = emptyList(),
     val role: Role? = null,
 )
+
+/** Waits for a signed-in person to type [code] on the platform. [claim] is the secret that then collects the device's identity. */
+@Serializable
+data class Claim(val claim: String, val code: String, @SerialName("expires_in") val expiresIn: Int)
 
 /** What the platform shows staff about this device. Battery values are null on a device without one. */
 data class DeviceHealth(val versionName: String, val versionCode: Int, val batteryPercent: Int?, val charging: Boolean?)
@@ -149,6 +155,25 @@ class HttpBackend(
             val model: String,
             @SerialName("app_version") val appVersion: String,
         )
+
+        @Serializable private data class ClaimRequest(val model: String, @SerialName("app_version") val appVersion: String)
+        @Serializable private data class Collect(val claim: String)
+        @Serializable private data class Collected(
+            val status: String,
+            @SerialName("device_id") val deviceId: String? = null,
+            @SerialName("device_token") val deviceToken: String? = null,
+        )
+
+        fun claim(baseUrl: String, model: String, appVersion: String): Claim =
+            decode(request(checkedBase(baseUrl) + "/v1/devices/claims", "POST",
+                AadhiJson.encodeToString(ClaimRequest.serializer(), ClaimRequest(model, appVersion)), null, 15_000))
+
+        /** Null while nobody has typed the code. Fails with 404 when the code is too old. */
+        fun collect(baseUrl: String, claim: String): DeviceCredentials? {
+            val found: Collected = decode(request(checkedBase(baseUrl) + "/v1/devices/claims/collect", "POST",
+                AadhiJson.encodeToString(Collect.serializer(), Collect(claim)), null, 15_000))
+            return if (found.deviceId != null && found.deviceToken != null) DeviceCredentials(found.deviceId, found.deviceToken) else null
+        }
 
         fun register(baseUrl: String, provisioningToken: String, model: String, appVersion: String): DeviceCredentials =
             decode(request(checkedBase(baseUrl) + "/v1/devices/register", "POST",

@@ -20,11 +20,24 @@ class Words(
 
     // Setup
     val hello: String,
+    val next: String,
     val askName: String,
     val yourName: String,
     val choosePin: String,
     val pinProtects: String,
     val start: String,
+
+    val mayIListen: String,
+    val whyIListen: String,
+    val allow: String,
+    val notNow: String,
+    val connect: String,
+    /** How to use the short code. The address of the platform goes in. */
+    val connectSteps: (String) -> String,
+    val waitingForCode: String,
+    val getCode: String,
+    val haveLongCode: String,
+    val connectTo: (String) -> String,
 
     // Home
     val notLinked: String,
@@ -39,6 +52,12 @@ class Words(
     val tapFace: (String) -> String,
     val listening: String,
     val oneMoment: String,
+    val speaking: String,
+    val sayYesOrNo: String,
+    val tapYesOrNo: String,
+    val tryAsking: String,
+    /** Questions the built-in replies can answer. */
+    val examples: List<String>,
     val source: String,
     val typeHere: String,
     val send: String,
@@ -76,6 +95,8 @@ class Words(
     val later: String,
     val wakeByName: String,
     val wakeNote: String,
+    val keepListening: String,
+    val keepListeningNote: String,
     val language: String,
     val languageOnPlatform: String,
     val platform: String,
@@ -139,6 +160,10 @@ class Words(
     val unclearTime: String,
     val askTime: String,
     val shallIRemind: (time: String, daily: Boolean, tomorrow: Boolean) -> String,
+    /** Short answers that end or settle something without asking the platform. English ones always work too. */
+    private val saysYes: List<String>,
+    private val saysNo: List<String>,
+    private val saysStop: List<String>,
     /** Words that show what someone asks for, besides the English ones. */
     val asksTime: List<String> = emptyList(),
     val asksDate: List<String> = emptyList(),
@@ -168,6 +193,20 @@ class Words(
         "exam" -> examFirst
         else -> voiceProblem
     }
+
+    /** True for yes, false for no, null when it was something else. "Okay, but at nine" is not a yes. */
+    fun agrees(said: String): Boolean? {
+        val text = plain(said)
+        if (text.isEmpty() || text.count { it == ' ' } > 4) return null // a sentence, not an answer
+        if ((saysNo + ENGLISH.saysNo).any { " $it " in " $text " }) return false
+        val rest = (saysYes + ENGLISH.saysYes + listOf("please", "aadhi")).sortedByDescending { it.length }
+            .fold(" $text ".replace(" ", "  ")) { left, yes -> left.replace(" ${yes.replace(" ", "  ")} ", " ") }
+        return if (rest.isBlank()) true else null
+    }
+
+    fun wantsToStop(said: String) = plain(said).removeSuffix(" aadhi") in saysStop + ENGLISH.saysStop
+
+    private fun plain(said: String) = said.lowercase(Locale.ROOT).replace('’', '\'').replace(Regex("[.,!?।]"), " ").replace(Regex("\\s+"), " ").trim()
 
     companion object {
         val all get() = listOf(ENGLISH, HINDI, TAMIL, TELUGU, KANNADA)

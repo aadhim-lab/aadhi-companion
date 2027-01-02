@@ -152,6 +152,28 @@ class CoreTest {
         assertNull(AadhiJson.decodeFromString<DeviceConfig>("""{"config_version":3,"role":null}""").role)
     }
 
+    @Test fun connectsByAShortCode() {
+        val seen = mutableListOf<String>()
+        val answers = ArrayDeque(listOf(201 to """{"claim":"long-secret","code":"482913","expires_in":600}""", 200 to """{"status":"waiting"}""",
+            200 to """{"status":"ready","device_id":"d1","device_token":"secret"}""", 404 to "{}"))
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { x ->
+            seen += "${x.requestMethod} ${x.requestURI} ${x.requestBody.readBytes().decodeToString()}"
+            val (status, answer) = answers.removeFirst()
+            x.sendResponseHeaders(status, answer.length.toLong()); x.responseBody.use { it.write(answer.toByteArray()) }
+        }
+        server.start()
+        try {
+            val url = "http://127.0.0.1:${server.address.port}"
+            val claim = HttpBackend.claim(url, "bench", "0.4")
+            assertEquals(Claim("long-secret", "482913", 600), claim)
+            assertNull(HttpBackend.collect(url, claim.claim))
+            assertEquals(DeviceCredentials("d1", "secret"), HttpBackend.collect(url, claim.claim))
+            assertEquals(404, assertFailsWith<BackendException> { HttpBackend.collect(url, claim.claim) }.status)
+            assertEquals(listOf("""POST /v1/devices/claims {"model":"bench","app_version":"0.4"}""", """POST /v1/devices/claims/collect {"claim":"long-secret"}"""), seen.take(2))
+        } finally { server.stop(0) }
+    }
+
     @Test fun followsAndChangesThePlatformLanguage() {
         val config = AadhiJson.decodeFromString<DeviceConfig>("""{"config_version":3,"language":"kn-IN","languages":{"en-IN":"English","kn-IN":"ಕನ್ನಡ"}}""")
         assertEquals("kn-IN" to "ಕನ್ನಡ", config.language to config.languages["kn-IN"])

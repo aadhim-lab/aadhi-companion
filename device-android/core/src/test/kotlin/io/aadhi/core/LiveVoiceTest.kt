@@ -108,7 +108,7 @@ class LiveVoiceTest {
         talk.hungUp(turn); assertEquals(Phase.CONFIRMING, talk.state.phase, "the question stays on screen")
         talk.heard(turn, "What time is it"); assertNull(talk.state.proposal, "a new question drops the old offer")
         talk.answered(turn, memory); talk.interrupted(turn)
-        assertEquals(ConversationState(Phase.LISTENING), talk.state)
+        assertEquals(ConversationState(Phase.LISTENING, byVoice = true), talk.state)
         talk.answered(turn, VoiceReply("Six")); talk.followUp(turn)
         assertEquals(Phase.LISTENING to "Six", talk.state.phase to talk.state.reply)
         talk.hungUp(turn); assertEquals(Phase.IDLE, talk.state.phase)
@@ -173,5 +173,23 @@ class LiveVoiceTest {
         val desk = HttpBackend(url, HttpBackend.register(url, System.getenv("AADHI_ROLE_CODE"), "bench", "0.3"))
         assertNotNull(desk.config().role)
         assertEquals(409, assertFailsWith<BackendException> { desk.chooseLanguage("ta-IN") }.status)
+    }
+
+    /** Needs a platform and the token of a signed-in owner, who agrees to the code here as they would on the site. */
+    @Test fun connectsToTheRealPlatformByAShortCode() {
+        val url = System.getenv("AADHI_VOICE_URL") ?: return
+        val owner = System.getenv("AADHI_OWNER_TOKEN") ?: return
+        val claim = HttpBackend.claim(url, "bench", "0.4")
+        assertNull(HttpBackend.collect(url, claim.claim))
+        val agree = (java.net.URI("$url/v1/devices/claims/approve").toURL().openConnection() as java.net.HttpURLConnection).apply {
+            requestMethod = "POST"; doOutput = true
+            setRequestProperty("Authorization", "Bearer $owner"); setRequestProperty("Content-Type", "application/json")
+            outputStream.use { it.write("""{"code":"${claim.code}"}""".toByteArray()) }
+        }
+        assertEquals(204, agree.responseCode)
+        val config = HttpBackend(url, assertNotNull(HttpBackend.collect(url, claim.claim))).config()
+        assertEquals("personal", config.mode)
+        assertTrue(config.suggestions.isNotEmpty())
+        assertEquals(404, assertFailsWith<BackendException> { HttpBackend.collect(url, claim.claim) }.status)
     }
 }

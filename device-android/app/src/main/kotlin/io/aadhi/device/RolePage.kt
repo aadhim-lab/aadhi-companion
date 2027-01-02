@@ -35,7 +35,7 @@ interface RoleHost {
     val address: String
     val token: String
     val micOff: Boolean
-    fun speak(text: String, language: String)
+    fun speak(text: String, language: String, done: () -> Unit)
     fun stopSpeaking()
     fun listen(language: String, heard: (String) -> Unit)
     fun stopListening()
@@ -48,7 +48,10 @@ private class Bridge(private val view: WebView, private val host: RoleHost, priv
 
     @JavascriptInterface fun token(): String = if (trusted()) host.token else ""
     @JavascriptInterface fun micOff(): Boolean = host.micOff
-    @JavascriptInterface fun speak(text: String, language: String) = run { host.speak(text.take(2_000), language) }
+    @JavascriptInterface fun speak(text: String, language: String) = run {
+        // The page starts to listen when it knows that Aadhi has finished.
+        host.speak(text.take(2_000), language) { if (trusted()) view.evaluateJavascript("window.aadhiSpoken && window.aadhiSpoken()", null) }
+    }
     @JavascriptInterface fun stopSpeaking() = run { host.stopSpeaking() }
     @JavascriptInterface fun stopListening() = run { host.stopListening() }
     @JavascriptInterface fun leave() = run { host.leave() }

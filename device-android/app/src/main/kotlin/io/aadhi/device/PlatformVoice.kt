@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import io.aadhi.core.Conversation
 import io.aadhi.core.LiveVoice
+import io.aadhi.core.Proposal
 import io.aadhi.core.VoiceCall
 import io.aadhi.core.VoiceEnd
 import io.aadhi.core.VoiceEvents
@@ -11,9 +12,10 @@ import io.aadhi.core.VoiceReply
 import io.aadhi.core.speechPieces
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.abs
 
 /** The platform's own ears and voice. Use from the main thread. A new request ends the one before it. */
-class PlatformVoice(private val microphone: Microphone, private val speaker: Speaker) {
+class PlatformVoice(private val microphone: Microphone, private val speaker: Speaker, private val onLevel: (Float) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private var call: VoiceCall? = null
     private var hearing: ((ShortArray) -> Unit)? = null
@@ -34,24 +36,34 @@ class PlatformVoice(private val microphone: Microphone, private val speaker: Spe
         speaker.silence()
     }
 
-    /** A spoken conversation. It stays open for follow-up questions until nobody speaks for a while. */
-    fun talk(voice: LiveVoice, conversation: Conversation) {
+    /**
+     * A spoken conversation. It stays open for follow-up questions until nobody speaks for a while.
+     * With [again] it goes on after an answer. [settled] handles a short answer such as yes or stop, and then ends this call itself.
+     */
+    fun talk(voice: LiveVoice, conversation: Conversation, again: Boolean, keepListening: () -> Boolean, settled: (String) -> Boolean) {
         stop()
-        val turn = conversation.listen()
+        val turn = if (again) conversation.listenAgain() ?: return else conversation.listen()
         var problem: String? = null
         val over = { stop(); conversation.hungUp(turn) }
         val sender = Sender()
         if (!open(sender)) return conversation.fail(turn, conversation.words.micProblem)
-        speaker.chime()
+        if (!again) speaker.chime()
         call = voice.open(LiveVoice.Mode.TALK, object : OnMain() {
             override fun onReady() { sender.start(call); waitForSpeech(over) }
             override fun onPartial(text: String) { main.removeCallbacks(hangUp); conversation.partial(turn, text) }
-            override fun onFinal(text: String) { main.removeCallbacks(hangUp); conversation.heard(turn, text) }
+            override fun onFinal(text: String) { main.removeCallbacks(hangUp); if (!settled(text)) conversation.heard(turn, text) }
             override fun onReply(reply: VoiceReply) = conversation.answered(turn, reply)
             override fun onStop() { main.removeCallbacks(hangUp); conversation.interrupted(turn) }
             override fun onDone() {
                 problem = null
-                speaker.whenHeard { ifCurrent { conversation.followUp(turn); waitForSpeech(over) } }
+                speaker.whenHeard { ifCurrent {
+                    conversation.followUp(turn)
+                    when {
+                        conversation.state.proposal is Proposal.Action -> stop() // needs a tap, so nothing said now may count
+                        conversation.state.proposal == null && !keepListening() -> over()
+                        else -> waitForSpeech(over)
+                    }
+                } }
             }
             override fun onProblem(code: String) { problem = conversation.words.voiceProblem(code) }
             override fun onEnded(why: VoiceEnd) {
@@ -112,11 +124,12 @@ class PlatformVoice(private val microphone: Microphone, private val speaker: Spe
     }
 
     /** Keeps what is said while the call is still connecting, then sends it in order. */
-    private class Sender {
+    private inner class Sender {
         private val early = ArrayDeque<ByteArray>()
         private var call: VoiceCall? = null
 
         @Synchronized fun hear(frame: ShortArray) {
+            onLevel((frame.maxOf { abs(it.toInt()) } / 8_000f).coerceAtMost(1f))
             val pcm = ByteBuffer.allocate(frame.size * 2).order(ByteOrder.LITTLE_ENDIAN).apply { asShortBuffer().put(frame) }.array()
             call?.hear(pcm) ?: run {
                 // The platform refuses sound that arrives more than five seconds ahead of time.
